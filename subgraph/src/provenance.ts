@@ -33,6 +33,13 @@ import { Provenance } from "./constants";
 //     - 0x3b699d49cd21426ff2ce2f7acbfcc700cab028fa -- "rival": committed second
 //       (commitIdx 1) at 250 bps, the bid the auction cleared at.
 //   (site/data/snapshot.js:302-343)
+//
+// docs/design/v2.md F-v2-6 asked for these two to be added at the v2 republish. They
+// already were, by 86af3da, before v2 began; what F-v2-6 was waiting for is the reindex
+// itself, which the v2 deployment is. Checked again for v2: the keeper's house bidder
+// is the maker wallet (scripts/keeper.ts, MAKER), already the first entry, and no v2
+// address is ours yet. Phase 2's deployer and any Phase 5 keeper wallet that is not the
+// maker belong here when they exist.
 const TEAM_ADDRESSES: string[] = [
   "0xeebf737f92c8f0d9070f35a7d9baf416923becdf",
   "0x1d59a25a36dcc04b5081f8b9c8be96accd1332a8",
