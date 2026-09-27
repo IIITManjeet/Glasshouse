@@ -6,6 +6,10 @@
 > corrections below bring it back in line with `subgraph/src/`, which is the behaviour
 > the tests pin. Where the two now disagree, the code is right and this file is stale.
 
+> **Superseded in part, 2026-09-27, by [`subgraph-design-v2.md`](./subgraph-design-v2.md)**
+> (rooms, v2 Phase 4): §3.2, §4 and §5 are replaced there and §3 is amended. The text below
+> is kept as the v1 record and not edited further.
+
 # Glasshouse subgraph design
 
 This document is the build spec for the subgraph that indexes the live `GlasshouseBook`
