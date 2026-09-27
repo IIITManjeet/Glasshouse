@@ -86,3 +86,7 @@ subgraph/tests/.latest.json
 web/AGENTS.md
 web/CLAUDE.md
 .claude/settings.local.json
+
+# Fork rehearsal deployments (--deployment-id rehearsal-*). Throwaway local-fork addresses;
+# the log under docs/archive/ is the record. Never let one land in chain-8453/.
+ignition/deployments/rehearsal-*/
