@@ -4,6 +4,10 @@ optimizer      = true
 optimizer_runs = 700
 via_ir         = true
 src            = "src"
+# Explicit, because Forge otherwise picks artifacts/ only when that directory exists and
+# out/ does not; a fresh checkout that runs forge build first gets out/, and the I-10
+# router pin in test/GlasshouseBookV2.t.sol reads from here.
+out            = "artifacts"
 test           = "test"
 
 # Narrow on purpose: the ONLY writable path is ./config, which is where
