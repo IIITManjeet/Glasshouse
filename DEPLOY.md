@@ -327,7 +327,7 @@ One bounded, watched mainnet session with dust, bonded and timelocked
 | | Value | Basis |
 |---|---|---|
 | `K` | 12 | rounds per `enqueue` batch |
-| `makerBondWei` | 5,000,000,000,000 (0.000005 WETH) | about three rounds of a bidder's gas, measured on the fork; arithmetic in `config/auction.json` and the rehearsal log |
+| `makerBondWei` | 6,000,000,000,000 (0.000006 WETH) | about three rounds of a bidder's gas with the first (cold) reveal, measured on the fork; the rehearsal ran at the earlier 5e12, sized on the mean reveal; arithmetic in `config/auction.json` and the rehearsal log |
 | `tipWei` | 0 | while the house keeper runs; a small tip once it is meant to run unattended |
 
 One WETH approval from the maker to the room must cover `K * (makerBond + tip)` (F-v2-5).
