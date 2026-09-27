@@ -6,6 +6,40 @@ schema:
 indexerHints:
   prune: auto            # no time-travel queries; history is replayed from event entities
 dataSources:
+  # The v2 factory. Every room is a Book it creates; the template below follows each one.
+  #
+  # PLACEHOLDER address and startBlock until Phase 2 deploys the factory (v2.md section 9).
+  # Replace both with the deployed address and its deploy block, and set FACTORY_ADDRESS
+  # in src/constants.ts to the same address: it is the Protocol id. The zero address is a
+  # placeholder that indexes nothing, so a build that still carries it is visibly unfinished.
+  - kind: ethereum
+    name: GlasshouseBookFactory
+    network: base
+    source:
+      address: "0x0000000000000000000000000000000000000000" # PLACEHOLDER, Phase 2
+      abi: GlasshouseBookFactory
+      startBlock: 50965408 # PLACEHOLDER, Phase 2: the factory's deploy block
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.9
+      language: wasm/assemblyscript
+      file: ./src/factory.ts
+      entities:
+        - Protocol
+        - Account
+        - ActiveAccount
+        - Room
+        - RoomCreatedEvent
+        - UsageMetricsDailySnapshot
+      abis:
+        - name: GlasshouseBookFactory
+          file: ./abis/GlasshouseBookFactory.json
+      eventHandlers:
+        - event: RoomCreated(indexed address,indexed address,bytes32,string)
+          handler: handleRoomCreated
+  # The v1 Book, indexed as the legacy room (v2.md D-v2-9). Unchanged ABI and event
+  # signatures; the handlers now key its auctions by Book address as well, and register
+  # its Room on the first AuctionOpened because it has no RoomCreated.
   - kind: ethereum
     name: GlasshouseBook
     network: base
@@ -23,6 +57,7 @@ dataSources:
         - Token
         - Account
         - ActiveAccount
+        - Room
         - Auction
         - Bid
         - ReserveControl
@@ -57,3 +92,73 @@ dataSources:
           handler: handleForfeitClaimed
         - event: UnrevealedForfeited(indexed address,indexed bytes32,indexed address,uint128)
           handler: handleUnrevealedForfeited
+templates:
+  # One per room, instantiated by handleRoomCreated. No address: GlasshouseBookV2.create()
+  # supplies it, and indexing starts at the RoomCreated block.
+  - kind: ethereum
+    name: GlasshouseBookV2
+    network: base
+    source:
+      abi: GlasshouseBookV2
+    mapping:
+      kind: ethereum/events
+      apiVersion: 0.0.9
+      language: wasm/assemblyscript
+      file: ./src/book-v2.ts
+      entities:
+        - Protocol
+        - Token
+        - Account
+        - ActiveAccount
+        - Room
+        - Auction
+        - Bid
+        - ReserveControl
+        - QueuedRound
+        - MakerQueue
+        - AuctionOpenedEvent
+        - BidCommittedEvent
+        - BidRevealedEvent
+        - AuctionFilledEvent
+        - AuctionSettledEvent
+        - BondClaimedEvent
+        - ForfeitClaimedEvent
+        - UnrevealedForfeitedEvent
+        - MakerDefaultedEvent
+        - MakerBondClaimedEvent
+        - QueuedRoundOpenedEvent
+        - RoundsEnqueuedEvent
+        - QueuedRoundWithdrawnEvent
+        - UsageMetricsDailySnapshot
+      abis:
+        - name: GlasshouseBookV2
+          file: ./abis/GlasshouseBookV2.json
+        - name: ERC20
+          file: ./abis/ERC20.json
+      eventHandlers:
+        - event: AuctionOpened(indexed address,indexed bytes32,address,address,uint40,uint40,uint40,uint24,uint24,uint128,uint128,address,uint128,uint64)
+          handler: handleAuctionOpened
+        - event: QueuedRoundOpened(indexed address,indexed bytes32,indexed address,uint128)
+          handler: handleQueuedRoundOpened
+        - event: RoundsEnqueued(indexed address,uint256,uint256)
+          handler: handleRoundsEnqueued
+        - event: QueuedRoundWithdrawn(indexed address,uint256,bytes32)
+          handler: handleQueuedRoundWithdrawn
+        - event: BidCommitted(indexed address,indexed bytes32,indexed address,uint40,bytes)
+          handler: handleBidCommitted
+        - event: BidRevealed(indexed address,indexed bytes32,indexed address,uint24,address)
+          handler: handleBidRevealed
+        - event: AuctionFilled(indexed address,indexed bytes32,indexed address,uint256,uint256)
+          handler: handleAuctionFilled
+        - event: MakerDefaulted(indexed address,indexed bytes32,uint8,uint256,uint256)
+          handler: handleMakerDefaulted
+        - event: AuctionSettled(indexed address,indexed bytes32,address,uint24,bool,bool)
+          handler: handleAuctionSettled
+        - event: BondClaimed(indexed address,indexed bytes32,indexed address,uint128)
+          handler: handleBondClaimed
+        - event: ForfeitClaimed(indexed address,indexed bytes32,indexed address,uint128)
+          handler: handleForfeitClaimed
+        - event: UnrevealedForfeited(indexed address,indexed bytes32,indexed address,uint128,address)
+          handler: handleUnrevealedForfeited
+        - event: MakerBondClaimed(indexed address,indexed bytes32,indexed address,uint128,bool)
+          handler: handleMakerBondClaimed
