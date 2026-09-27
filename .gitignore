@@ -23,6 +23,10 @@ ignition/deployments/*/build-info/
 .keeper-state.json
 .keeper-state.dryrun.json
 
+# A keeper round table built for a Book on a LOCAL FORK (ROUNDS_V2_BOOK, see
+# test/fork/GenerateRounds.t.sol). Throwaway addresses; config/rounds-v2.json is the real one.
+config/rounds-v2.fork.json
+
 # Next.js build output and deps
 web/node_modules/
 web/.next/
@@ -82,3 +86,7 @@ subgraph/tests/.latest.json
 web/AGENTS.md
 web/CLAUDE.md
 .claude/settings.local.json
+
+# Fork rehearsal deployments (--deployment-id rehearsal-*). Throwaway local-fork addresses;
+# the log under docs/archive/ is the record. Never let one land in chain-8453/.
+ignition/deployments/rehearsal-*/

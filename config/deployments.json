@@ -1,0 +1,28 @@
+{
+    "note": "Every address Glasshouse uses, in one place. Read by test/fork/GenerateRounds.t.sol and scripts/preflight.mjs. A zero address is a placeholder for something not deployed yet, never a real target: v2 goes to mainnet only after the fork rehearsal log has been read, and only on explicit instruction (DECISIONS.md D-v2-11). Fork rehearsal addresses are throwaway and live in their log under docs/archive/, not here.",
+    "base": {
+        "chainId": 8453,
+        "external": {
+            "aqua": "0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a",
+            "weth": "0x4200000000000000000000000000000000000006",
+            "usdc": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+            "gasPriceOracle": "0x420000000000000000000000000000000000000F"
+        },
+        "accounts": {
+            "houseMaker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf"
+        },
+        "v1": {
+            "book": "0xc4ea91Fe700918220423ac307C6B1c59650FFbfe",
+            "router": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
+            "deployBlock": 50965408,
+            "source": "ignition/deployments/chain-8453/deployed_addresses.json"
+        },
+        "v2": {
+            "status": "not deployed; placeholders until DEPLOY.md v2 step 5, after approval",
+            "router": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
+            "factory": "0x0000000000000000000000000000000000000000",
+            "publicRoom": "0x0000000000000000000000000000000000000000",
+            "deployBlock": 0
+        }
+    }
+}

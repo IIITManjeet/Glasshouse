@@ -25,10 +25,20 @@
         "drand": "config/drand.json",
         "defaultOn": true
     },
+    "publicRoom": {
+        "description": "House defaults for the v2 public room (DECISIONS.md D-v2-12). The keeper enqueues K rounds per batch, each with this maker bond and tip, in tokenIn (WETH), so one maker approval to the room covers K * (makerBondWei + tipWei) (F-v2-5).",
+        "K": 12,
+        "makerBondWei": "5000000000000",
+        "tipWei": "0",
+        "tipWhenUnattended": "a small non-zero tip once the house keeper is meant to run unattended; not set yet"
+    },
     "basis": {
         "exclusiveBlocks": "docs/design/window-sizing.md - simulated, not chosen",
         "reserveBps": "covers 44 bps of staleness risk over the lockup at 200% annual volatility",
         "maxBps": "10x the reserve, leaving room for real competition",
-        "blockSeconds": 2
+        "blockSeconds": 2,
+        "publicRoom.K": "D-v2-12: twelve rounds per enqueue batch, so the maker's process runs once per batch rather than once per round (docs/design/v2.md section 3.2)",
+        "publicRoom.makerBondWei": "D-v2-12: about three rounds of a bidder's gas at Base prices, measured on a Base fork at block 51,865,661 (docs/archive/v2-fork-rehearsal.md). Per round a bidder pays commit with a 160-byte ciphertext 109,489 gas + reveal 61,122 (mean of first and second reveal) + claimBond 51,971 = 222,582 gas. L2 price = the fork block's baseFeePerGas 5,000,000 wei + the median priority fee of its 196 EIP-1559 txs 1,000,000 wei = 6,000,000 wei (0.006 gwei), so L2 cost 222,582 x 6,000,000 = 1,335,492,000,000 wei. L1 data fee from the GasPriceOracle predeploy on the same fork: 120,701,107,242 + 74,114,696,138 + 55,311,747,078 = 250,127,550,458 wei. Per round 1,585,619,550,458 wei; three rounds 4,756,858,651,374 wei (0.0000048 ETH), rounded up to one significant figure: 5,000,000,000,000 wei, 0.000005 WETH. Base gas moves: re-measure before a mainnet batch, and the L1 fee alone varied about 15x between two fork blocks the same afternoon",
+        "publicRoom.tipWei": "D-v2-12: zero while the house keeper runs, since the house is the opener and a tip would pay itself; a small non-zero tip once the keeper is meant to run unattended, so a stranger has a reason to call openNext"
     }
 }

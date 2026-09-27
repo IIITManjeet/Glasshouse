@@ -44,12 +44,14 @@ export default defineConfig({
   // under `forge test` -- two runners over the same suite disagreeing, which is worse than
   // either result on its own.
   //
-  // Narrower than foundry.toml deliberately: `readWriteFile` grants the ONE file the
-  // generator writes, not the whole ./config directory.
+  // Narrower than foundry.toml deliberately: `readWriteFile` grants the files the
+  // generator writes (the v1 table, the v2 table and its gitignored fork variant), and
+  // `readFile` the one it reads addresses from, not the whole ./config directory.
   test: {
     solidity: {
       fsPermissions: {
-        readWriteFile: ["./config/rounds.json"],
+        readWriteFile: ["./config/rounds.json", "./config/rounds-v2.json", "./config/rounds-v2.fork.json"],
+        readFile: ["./config/deployments.json"],
       },
     },
   },
