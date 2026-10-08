@@ -1,7 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { parseArgs, checkPrerequisites, castSendLine, normalizeDeploymentId } from "../../scripts/reserve-advisor.mjs";
+import {
+  parseArgs,
+  checkPrerequisites,
+  castSendLine,
+  normalizeDeploymentId,
+  reserveWindowQuery,
+  schemaHasRooms,
+} from "../../scripts/reserve-advisor.mjs";
 
 test("parseArgs: defaults match section 8.3 (K=8, floor=50, maxBps=500)", () => {
   const args = parseArgs([]);
@@ -104,4 +111,32 @@ test("normalizeDeploymentId: refuses a Qm id with a non-base58 character", () =>
   // 0, O, I and l are not in the base58 alphabet, and are the characters a hand-copied id
   // is most likely to acquire.
   assert.throws(() => normalizeDeploymentId("Qm0c9Ah4ow5mXD7599hi3ewze7Fg77x1GivAqaCSAmmpK7E"), /base58/);
+});
+
+// ROOMS. The v2 subgraph indexes every room in one place, so a maker's Q3 window must be
+// one room's rows or the reserve is computed over the wrong population
+// (subgraph-design-v2.md 6). The legacy room is the default until a v2 room has history.
+test("parseArgs: --book picks the room", () => {
+  assert.equal(parseArgs([]).book, undefined, "main() defaults it to the legacy Book");
+  assert.equal(parseArgs(["--book", "0xROOM"]).book, "0xROOM");
+});
+
+test("reserveWindowQuery: scoped to the room on a schema with rooms", () => {
+  const q = reserveWindowQuery(true);
+  assert.match(q, /\$room: String!/);
+  assert.match(q, /where: \{ maker: \$maker, room: \$room, revealEnd_lt: \$head \}/);
+});
+
+test("reserveWindowQuery: the pre-rooms query is unchanged, because that index holds one room", () => {
+  const q = reserveWindowQuery(false);
+  assert.doesNotMatch(q, /room/);
+  assert.match(q, /where: \{ maker: \$maker, revealEnd_lt: \$head \}/);
+});
+
+test("schemaHasRooms: reads SDL, SDL inside JSON, and introspection; not RoomCreatedEvent", () => {
+  assert.equal(schemaHasRooms("type Room @entity(immutable: false) {"), true);
+  assert.equal(schemaHasRooms(JSON.stringify({ text: "x\ntype Room @entity {" })), true);
+  assert.equal(schemaHasRooms('{"kind":"OBJECT","name":"Room"}'), true);
+  assert.equal(schemaHasRooms("type RoomCreatedEvent @entity {"), false);
+  assert.equal(schemaHasRooms("type Auction @entity { id: Bytes! }"), false);
 });

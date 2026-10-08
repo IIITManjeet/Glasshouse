@@ -23,12 +23,14 @@ import { recommendReserve } from "../web/lib/reserve-rule.ts";
 const MCP_URL = "https://subgraphs.mcp.thegraph.com/sse";
 const CHAIN_PARAMS = new URL("../ignition/parameters/chain-8453.json", import.meta.url);
 const DEPLOYED_ADDRESSES = new URL("../ignition/deployments/chain-8453/deployed_addresses.json", import.meta.url);
+const DEPLOYMENTS = new URL("../config/deployments.json", import.meta.url);
 
 export function parseArgs(argv) {
   const args = { k: 8, floor: 50, maxBps: 500, send: false, snapshot: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--maker") args.maker = argv[++i];
+    else if (a === "--book") args.book = argv[++i];
     else if (a === "--deployment") args.deployment = argv[++i];
     else if (a === "--k") args.k = Number(argv[++i]);
     else if (a === "--floor") args.floor = Number(argv[++i]);
@@ -40,14 +42,25 @@ export function parseArgs(argv) {
   return args;
 }
 
-// The Q3 window query, verbatim from subgraph-design.md section 7.2. $head comes from a
-// _meta query run immediately before this one, against the same MCP connection, so the
-// two agree on the block the answer is as of (section 6.1's rule applies to this script
+// The Q3 window query, from subgraph-design.md section 7.2, SCOPED TO ONE ROOM. $head comes
+// from a _meta query run immediately before this one, against the same MCP connection, so
+// the two agree on the block the answer is as of (section 6.1's rule applies to this script
 // exactly as it does to the page).
-const RESERVE_WINDOW_QUERY = `
-  query ReserveWindow($maker: Bytes!, $head: BigInt!, $k: Int!) {
+//
+// WHY A ROOM. In the v2 subgraph one index covers every room, so `where: { maker }` alone
+// would mix a maker's rounds from every room into one window (subgraph-design-v2.md 6). A
+// reserve is set per room, and ReserveControl is keyed Book ++ maker for that reason, so
+// the window is one room's: `room: $room`. --book picks the room; the default is the
+// legacy v1 Book, which is the only room with history today.
+//
+// The v0.9 deployment has no Room entity and indexes the legacy Book alone, so there the
+// unscoped query is already one room's window, and adding `room` would only make it fail.
+// reserveWindowQuery(false) is that query, unchanged; main() picks by the schema it read.
+export function reserveWindowQuery(scoped) {
+  return `
+  query ReserveWindow($maker: Bytes!, ${scoped ? "$room: String!, " : ""}$head: BigInt!, $k: Int!) {
     auctions(
-      where: { maker: $maker, revealEnd_lt: $head }
+      where: { maker: $maker, ${scoped ? "room: $room, " : ""}revealEnd_lt: $head }
       orderBy: revealEnd, orderDirection: desc, first: $k
     ) {
       id reserveBps maxBps revealedCount unrevealedCount bestBps secondBps clearingBps
@@ -57,6 +70,14 @@ const RESERVE_WINDOW_QUERY = `
     }
   }
 `;
+}
+
+/** True when the deployment's schema has rooms (schema 2.0.0), so the window must be scoped. */
+export function schemaHasRooms(schemaText) {
+  // Matches SDL text, SDL escaped inside JSON (where "\ntype" defeats a leading \b), and an
+  // introspection result naming the type. "type RoomCreatedEvent" does not match.
+  return /type Room\b|"name":\s*"Room"/.test(schemaText);
+}
 
 const B58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 
@@ -137,9 +158,9 @@ export function castSendLine(bookAddress, { reserveBps, maxBps = 500, commitBloc
   );
 }
 
-function printRecommendation(rec, { maker, head }) {
-  console.log(`\nreserve-advisor: maker ${maker}, as of block ${head}\n`);
-  // NOT "settled". RESERVE_WINDOW_QUERY selects on `revealEnd_lt: head` -- auctions whose
+function printRecommendation(rec, { maker, book, head }) {
+  console.log(`\nreserve-advisor: maker ${maker}, room ${book}, as of block ${head}\n`);
+  // NOT "settled". reserveWindowQuery() selects on `revealEnd_lt: head` -- auctions whose
   // reveal window has closed -- and deliberately not on `settled: true`, because `settled`
   // means somebody called the permissionless settle() and the outcome does not depend on
   // that happening: subgraph/README.md freezes the derived clearing price once
@@ -167,6 +188,8 @@ async function main() {
     const params = JSON.parse(await readFile(CHAIN_PARAMS, "utf8"));
     args.maker = params.$global.owner;
   }
+  const legacyBook = JSON.parse(await readFile(DEPLOYMENTS, "utf8")).base.v1.book;
+  if (!args.book) args.book = legacyBook;
 
   const missing = await checkPrerequisites(process.env, args);
   if (missing.length > 0) {
@@ -205,6 +228,16 @@ async function main() {
       );
     }
 
+    // A pre-rooms schema indexes the legacy Book and nothing else, so it can answer only
+    // for that room; asking it about another would return the legacy room's window.
+    const scoped = schemaHasRooms(schemaText);
+    if (!scoped && args.book.toLowerCase() !== legacyBook.toLowerCase()) {
+      throw new Error(
+        `this deployment predates rooms and indexes only the legacy Book ${legacyBook}; ` +
+          `--book ${args.book} needs the v2 subgraph (schema 2.0.0).`
+      );
+    }
+
     const metaResult = await client.callTool({
       name: "execute_query_by_deployment_id",
       arguments: { deployment_id: deploymentId, query: "{ _meta { block { number } } }" },
@@ -216,17 +249,28 @@ async function main() {
       name: "execute_query_by_deployment_id",
       arguments: {
         deployment_id: deploymentId,
-        query: RESERVE_WINDOW_QUERY,
-        variables: { maker: args.maker.toLowerCase(), head: String(head), k: args.k },
+        query: reserveWindowQuery(scoped),
+        variables: {
+          maker: args.maker.toLowerCase(),
+          ...(scoped ? { room: args.book.toLowerCase() } : {}),
+          head: String(head),
+          k: args.k,
+        },
       },
     });
     const window = JSON.parse(windowResult.content?.[0]?.text ?? "{}")?.data?.auctions ?? [];
 
     const rec = recommendReserve(window, { floorBps: args.floor, maxBps: args.maxBps, K: args.k });
-    printRecommendation(rec, { maker: args.maker, head });
+    printRecommendation(rec, { maker: args.maker, book: args.book, head });
 
     const addresses = JSON.parse(await readFile(DEPLOYED_ADDRESSES, "utf8"));
-    console.log(`  ${castSendLine(addresses["Glasshouse#GlasshouseBook"], { reserveBps: rec.bps, maxBps: args.maxBps })}\n`);
+    if (args.book.toLowerCase() === addresses["Glasshouse#GlasshouseBook"].toLowerCase()) {
+      console.log(`  ${castSendLine(addresses["Glasshouse#GlasshouseBook"], { reserveBps: rec.bps, maxBps: args.maxBps })}\n`);
+    } else {
+      // A v2 room's open() takes an OpenParams struct and a proof; the one-line v1 cast
+      // command would be wrong there, so it is not printed.
+      console.log(`  set reserveBps ${rec.bps} in the room's open() or enqueue() OpenParams.\n`);
+    }
 
     if (args.send) {
       throw new Error(
