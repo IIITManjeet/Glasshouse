@@ -236,6 +236,14 @@ decided 27 Sep, also follow the recommendations:
   bidder's gas at Base prices. `tip = 0` while the house keeper runs, and a small tip once
   it is meant to run unattended. The figures go into `config/auction.json` with their
   basis.
+- **D-v2-13** (8 Oct, raised by the Phase 2 fork rehearsal) A queued round's drand round
+  is fixed at `enqueue`, so a round opened late can have its drand round published
+  while commits are still open, and every sealed bid would be readable as it lands. Fixed
+  in the clients, not the contract. The site and the keeper refuse to seal to a drand
+  round published at or before `commitEnd`; they send random bytes instead, and the
+  bidder self-reveals as in v1. The keeper opens queued rounds at `notBefore`. The ABI
+  stays frozen. What that leaves: a third-party client that skips the check leaks its
+  own users' bids, and a late round loses anyone-can-reveal.
 
 **Why:** [ ]
 
