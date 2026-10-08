@@ -1,0 +1,581 @@
+{
+ "note": "Recorded from the Phase 7 fork rehearsal (scripts/rehearse-v2.ts on a local anvil fork of Base at block 52334954, Ignition deployment-id rehearsal-phase7-fork). Throwaway fork addresses. Decoded with subgraph/abis/GlasshouseBookV2.json; bigints as decimal strings. `facts` are the chain reads verify-run's v2 checks make, taken at the same head.",
+ "head": "52335212",
+ "factory": "0xa3cf80b09ff9071e74a11125bd532962d5597c42",
+ "books": [
+  {
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "version": "v2",
+   "name": "Glasshouse"
+  }
+ ],
+ "rooms": [
+  {
+   "book": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "creator": "0xf39fd6e51aad88f6f4ce6ab8827279cfffb92266",
+   "inviteRoot": "0x0000000000000000000000000000000000000000000000000000000000000000",
+   "name": "Glasshouse",
+   "createdAtBlock": 52334956,
+   "tx": "0x61806d7eca4a4a23041f64506f3f9a7c04f1dfece85238d3700847238b29956f"
+  }
+ ],
+ "facts": {
+  "code": {
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5": true
+  },
+  "inviteRoot": {
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5": "0x0000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "count": 1,
+  "entry": {
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5-0xeebf737f92c8f0d9070f35a7d9baf416923becdf-0": {
+    "notBefore": 52334970,
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4"
+   },
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5-0xeebf737f92c8f0d9070f35a7d9baf416923becdf-1": {
+    "notBefore": 52335046,
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11"
+   },
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5-0xeebf737f92c8f0d9070f35a7d9baf416923becdf-2": {
+    "notBefore": 52335122,
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794"
+   }
+  },
+  "storedIndex": {
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5-0xeebf737f92c8f0d9070f35a7d9baf416923becdf-0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4": 1,
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5-0xeebf737f92c8f0d9070f35a7d9baf416923becdf-0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11": 2,
+   "0x6a700ac423c33583cbd417fa7c308f57c26cbff5-0xeebf737f92c8f0d9070f35a7d9baf416923becdf-0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794": 3
+  }
+ },
+ "decoded": [
+  {
+   "eventName": "RoundsEnqueued",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52334969",
+   "logIndex": 0,
+   "transactionHash": "0xaa0aa47049313809e006284a62203815732440d090332f81902ec0d4a58a2960",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "fromIndex": "0",
+    "count": "3"
+   }
+  },
+  {
+   "eventName": "AuctionOpened",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52334970",
+   "logIndex": 0,
+   "transactionHash": "0x79c5cf208e3d23552b69dd9f6d35aaa16138c717f3174b37f0fcc6d95bece303",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "router": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
+    "tokenIn": "0x4200000000000000000000000000000000000006",
+    "commitEnd": 52335000,
+    "revealEnd": 52335030,
+    "exclusiveBlocks": 15,
+    "reserveBps": 50,
+    "maxBps": 500,
+    "bond": "20000000000000",
+    "makerBond": "6000000000000",
+    "offerToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "minOffer": "1000000",
+    "tlockRound": "32885389"
+   }
+  },
+  {
+   "eventName": "QueuedRoundOpened",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52334970",
+   "logIndex": 1,
+   "transactionHash": "0x79c5cf208e3d23552b69dd9f6d35aaa16138c717f3174b37f0fcc6d95bece303",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "opener": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+    "tip": "0"
+   }
+  },
+  {
+   "eventName": "BidCommitted",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52334971",
+   "logIndex": 1,
+   "transactionHash": "0x5ae26b06c85f290975a2f791b8df92f0c6fd91138c06aed43e9c9e0d15403a10",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "commitIdx": 0,
+    "ciphertext": "0x84aa25509f42ac82ca0c0baebd92d2d9eb94ae38ce30ccd78c6a1a2f364a020f2fde127d20bc92e230cf7e9263f1689e1319f88f7884d1ffe777f336accf1e1c35aef25295220fe74aac07f0e572de53ebcf1954d7be4c16d54579d63ae25b0c176819e0191694587bdbc4a3f6d4e1148b7a8a8ae0da82a4f0fcded90c6d6020e4bb0f2cc95e0d555d0c9959aaeaf51e52cf6b807d39714c1e033c052c915205"
+   }
+  },
+  {
+   "eventName": "BidCommitted",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52334972",
+   "logIndex": 1,
+   "transactionHash": "0x175124439bd4c2226dec95afd844a610e8b0bb4ecf41050f8bab3c9af05a6db8",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "commitIdx": 1,
+    "ciphertext": "0x8733e425bac64d7161068f3cfcad03d4e13f659b0962f34436c0f435cad289c3958df6d78f1727fa75743050b9b10e3106553fd068724e3b5e2fc2547dbb7e2ad26b05f90d28a6aa8a7e806d50fc585a91548b7a40abba89c4c48bb4106611a337ab651213263803c598d72d768d6ab16fee2b7dff00a608232ae22b281defeb34203216b24ff4a1ce79b62896bb1c9a9072ce1f6adb0d83cf52f178db34f1b9"
+   }
+  },
+  {
+   "eventName": "BidRevealed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335002",
+   "logIndex": 0,
+   "transactionHash": "0x3e4f5008d2e6b079cf3e53661b0454fb314b1b4ef224fb9d01d9ea2b3e7d3fa7",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "bps": 400,
+    "revealedBy": "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+   }
+  },
+  {
+   "eventName": "BidRevealed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335003",
+   "logIndex": 0,
+   "transactionHash": "0xee60167667abed904461cd8190314983e221998d680374ee1d90c6ffac86ed19",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "bps": 250,
+    "revealedBy": "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+   }
+  },
+  {
+   "eventName": "AuctionFilled",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335033",
+   "logIndex": 6,
+   "transactionHash": "0x4876c757fb5e697438b01e5c6e3db049fd214be7e8544b0391a78f7cdf9b4c46",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "taker": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "amountIn": "10000000000000",
+    "amountOut": "23809"
+   }
+  },
+  {
+   "eventName": "AuctionSettled",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335047",
+   "logIndex": 0,
+   "transactionHash": "0x446246ab60a89a970b37a8df868b9ca4448532b575c0ef390c70152575efa14b",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "winner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "clearingBps": 250,
+    "winnerForfeited": false,
+    "makerDefaulted": false
+   }
+  },
+  {
+   "eventName": "AuctionOpened",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335047",
+   "logIndex": 1,
+   "transactionHash": "0x446246ab60a89a970b37a8df868b9ca4448532b575c0ef390c70152575efa14b",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "router": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
+    "tokenIn": "0x4200000000000000000000000000000000000006",
+    "commitEnd": 52335077,
+    "revealEnd": 52335107,
+    "exclusiveBlocks": 15,
+    "reserveBps": 50,
+    "maxBps": 500,
+    "bond": "20000000000000",
+    "makerBond": "6000000000000",
+    "offerToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "minOffer": "1000000",
+    "tlockRound": "32885440"
+   }
+  },
+  {
+   "eventName": "QueuedRoundOpened",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335047",
+   "logIndex": 2,
+   "transactionHash": "0x446246ab60a89a970b37a8df868b9ca4448532b575c0ef390c70152575efa14b",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "opener": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+    "tip": "0"
+   }
+  },
+  {
+   "eventName": "BidCommitted",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335048",
+   "logIndex": 1,
+   "transactionHash": "0x68a180db1d3c973dfd3ce0060f2f4a0d1c9a5832fb0538a110a2f160227f5764",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "commitIdx": 0,
+    "ciphertext": "0x8c63444469cf9fb0a5ff2c7d355dedb9d1356727482d6ade0688876115bbade3d08463acb710bacbc1d4063fb2a3d62810f82414c09e56d7282671c38af7cf08205b0ff0dcb86b1373a55ca20b25a9ad06409b9e95082acff9bdf1f29e252f5357ccb581d0f68764120be3c5f9396229b4b936a06e87b8e839a7367caea3cabf07771ac78272ed37bf93709a232dd6ff8e66d85ec68764edf0397cfc491d6fa3"
+   }
+  },
+  {
+   "eventName": "BidCommitted",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335049",
+   "logIndex": 1,
+   "transactionHash": "0xe3c30a6e790c9324a4138489754682df10782d3980977ea483b2d4eaf14f82c5",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "commitIdx": 1,
+    "ciphertext": "0xae4f2f6dec3a7912561f6f8a69d62d4f8c996a5f4aba884fb34a7f11d8fcf7aec12250de474ea9e36887a3a5bd071d6f1918652e20cf8518ccc29c1f9b96ef88398ae7c77f92903a343d64fe007378b55652759c5ca10bf06a668da71e06e3bcc690eb7ce45a74706a948faa5d039912c6a326379f561372dae57430c72101e6dc25f25fff900191426e8e9935f1978718bfb8f7624665bf9b7feabb48427a03"
+   }
+  },
+  {
+   "eventName": "BidRevealed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335079",
+   "logIndex": 0,
+   "transactionHash": "0xf0d6d1fa15a1459fe28fdb17626fd33adc7767b64af013be9d32efb365c3578c",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "bps": 400,
+    "revealedBy": "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+   }
+  },
+  {
+   "eventName": "BidRevealed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335080",
+   "logIndex": 0,
+   "transactionHash": "0xf324d7975f21f583c0f61548f1a1a107c84afadac5bafd8fe10a1828c980ad80",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "bps": 250,
+    "revealedBy": "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+   }
+  },
+  {
+   "eventName": "MakerDefaulted",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335110",
+   "logIndex": 0,
+   "transactionHash": "0xe713588a1511890551d95fcafc839f140c276787c3f48df994727f365e9866df",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "reason": 1,
+    "observed": "0",
+    "required": "1000000"
+   }
+  },
+  {
+   "eventName": "AuctionSettled",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335124",
+   "logIndex": 0,
+   "transactionHash": "0x679dc155b35ffafbd0b8d26979b2428bb3c89e1bcf8d6eb10ae52cfdaaae4459",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "winner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "clearingBps": 250,
+    "winnerForfeited": false,
+    "makerDefaulted": true
+   }
+  },
+  {
+   "eventName": "AuctionOpened",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335124",
+   "logIndex": 1,
+   "transactionHash": "0x679dc155b35ffafbd0b8d26979b2428bb3c89e1bcf8d6eb10ae52cfdaaae4459",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "router": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
+    "tokenIn": "0x4200000000000000000000000000000000000006",
+    "commitEnd": 52335154,
+    "revealEnd": 52335184,
+    "exclusiveBlocks": 15,
+    "reserveBps": 50,
+    "maxBps": 500,
+    "bond": "20000000000000",
+    "makerBond": "6000000000000",
+    "offerToken": "0x833589fCD6eDb6E08f4c7C32D4f71b54bdA02913",
+    "minOffer": "1000000",
+    "tlockRound": "32885490"
+   }
+  },
+  {
+   "eventName": "QueuedRoundOpened",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335124",
+   "logIndex": 2,
+   "transactionHash": "0x679dc155b35ffafbd0b8d26979b2428bb3c89e1bcf8d6eb10ae52cfdaaae4459",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "opener": "0x90F79bf6EB2c4f870365E785982E1f101E93b906",
+    "tip": "0"
+   }
+  },
+  {
+   "eventName": "BidCommitted",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335125",
+   "logIndex": 1,
+   "transactionHash": "0xfd0f98f7439b94ca21141c1f7d2fba1bccde12702456d143c979e191834aa645",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "commitIdx": 0,
+    "ciphertext": "0x90c921063ff04080c59d8ee74770965a339b965232335d88acb559418e3d8fba0455994ae739c2dc51439d783fd243bb1769af433294b3029511374445f46a3a8ece1bdf03cab2e031b4a86c39e7e243a6b3898286791908433e7a235b2d53c07bb3e8eec32bc1f939544e2464a87a46c1079c8cb38b900de6d46953fa15cad96d6a9dab003e543624add767fd171ef399f886de5cc31e782a123fcd4a306892"
+   }
+  },
+  {
+   "eventName": "BidCommitted",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335126",
+   "logIndex": 1,
+   "transactionHash": "0x4e5eac396b459ad783cba6130a1e9b08cf65394c19ee7e646da2a7456f14ef33",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "commitIdx": 1,
+    "ciphertext": "0xa3d5a1d1cd272753d98d3fdb7c2a5e6658bfc64d3b6035c6116f5b3635652912d82248ae28cfa6c4fdbb905d124bf16114457362d69514432953bebbbf04f1dd8690aab99e09fdf66df461843913fa6b92f7be9e9eae1d8b3f7c8760102b5ee684a7f5dee56caed6616036809163e02d2eb47db0d2752239093cd3187e210cd5ddf60e2baa0ca0821fa2cf7598f4332d46078a919cdcc5867de28a0dba2f405c"
+   }
+  },
+  {
+   "eventName": "BidRevealed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335156",
+   "logIndex": 0,
+   "transactionHash": "0x4cd8e593f3c4e25e238623a0cda001e04f4e88ed30fa55bcaa99250a6b8dc0dc",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "bps": 400,
+    "revealedBy": "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+   }
+  },
+  {
+   "eventName": "BidRevealed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335157",
+   "logIndex": 0,
+   "transactionHash": "0xe7aaf6349f154bbccc3dede609cc06f0e65d21e1ecc27690e974c0604a742f14",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "bps": 250,
+    "revealedBy": "0x90F79bf6EB2c4f870365E785982E1f101E93b906"
+   }
+  },
+  {
+   "eventName": "AuctionFilled",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335187",
+   "logIndex": 6,
+   "transactionHash": "0xa230bc311986d355d1a7bcec2502a017a0ca7c9bae2ab34f25a689a781a42871",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "taker": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "amountIn": "10000000000000",
+    "amountOut": "23809"
+   }
+  },
+  {
+   "eventName": "AuctionSettled",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335201",
+   "logIndex": 0,
+   "transactionHash": "0x43a54adc0cf02580b6a5fc02034c0bd20b64af135a9df9b65e2d0a7e29c2546e",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "winner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "clearingBps": 250,
+    "winnerForfeited": false,
+    "makerDefaulted": false
+   }
+  },
+  {
+   "eventName": "BondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335202",
+   "logIndex": 1,
+   "transactionHash": "0x4dd57adb355ace99874a1751d4a9b26b121b6c50f108d74625a6d1e19bc29c36",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "amount": "20000000000000"
+   }
+  },
+  {
+   "eventName": "BondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335203",
+   "logIndex": 1,
+   "transactionHash": "0x508430b62ab237cda4d680cfca9fc46d83eb4161c5470efe9354874164057793",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "amount": "20000000000000"
+   }
+  },
+  {
+   "eventName": "MakerBondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335204",
+   "logIndex": 1,
+   "transactionHash": "0x7fadec115b0dfb3df58a6fc7d0a0dce802522acce7743a08ce6bca2b7c940a23",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xb9deefa2bab4cadfdf11bbcb084ff1cc1fa55bf8d466150696b682324e1f25d4",
+    "to": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "amount": "6000000000000",
+    "slashed": false
+   }
+  },
+  {
+   "eventName": "BondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335206",
+   "logIndex": 1,
+   "transactionHash": "0xf8db58faf53177deba8796b796cbff8af260eee8beb3ccd609bb28db09e486fa",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "amount": "20000000000000"
+   }
+  },
+  {
+   "eventName": "BondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335207",
+   "logIndex": 1,
+   "transactionHash": "0xcced63304dd37f26dcbc8d334f6c44ad742e3e1748bd7ec021bc004450c2dfee",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "amount": "20000000000000"
+   }
+  },
+  {
+   "eventName": "MakerBondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335208",
+   "logIndex": 1,
+   "transactionHash": "0x56e445c0744bf61e4ca06289543cf83461112af256009c6c04646ad75108a7d7",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0x79d71163e9b8de63af474fc55d1e297b7380701d2a29522e1c5bad34acf56f11",
+    "to": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "amount": "6000000000000",
+    "slashed": true
+   }
+  },
+  {
+   "eventName": "BondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335209",
+   "logIndex": 1,
+   "transactionHash": "0x2e341717c4489e1cef7b37a07d68afc962a965e76d98675410d22fda37c6ce69",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "bidder": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "amount": "20000000000000"
+   }
+  },
+  {
+   "eventName": "BondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335210",
+   "logIndex": 1,
+   "transactionHash": "0x026a297620fd861aff30dd868f9c716f3bf8aaf1cf5d1ad4d62aabfc7324b38f",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "bidder": "0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC",
+    "amount": "20000000000000"
+   }
+  },
+  {
+   "eventName": "MakerBondClaimed",
+   "address": "0x6a700ac423c33583cbd417fa7c308f57c26cbff5",
+   "blockNumber": "52335211",
+   "logIndex": 1,
+   "transactionHash": "0xa3bc1e0aabe7c5ff889711f6988406a2cd335d650ed5efeb2e5b411478b5c551",
+   "bookVersion": "v2",
+   "args": {
+    "maker": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "orderHash": "0xa74eb4c80e9ba1de6e566e572a5fd607ba2b1ff8d2ad896cdde989c471e8c794",
+    "to": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
+    "amount": "6000000000000",
+    "slashed": false
+   }
+  }
+ ]
+}

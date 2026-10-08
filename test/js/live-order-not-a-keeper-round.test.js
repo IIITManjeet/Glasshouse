@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 
 /**
  * THE LIVE FILL MUST NOT EAT A ROUND THE KEEPER IS GOING TO OPEN.
@@ -58,6 +58,43 @@ test("the live fill's order is not one of the keeper's rounds", () => {
         `LIVE_ROUND in test/fork/LiveFillPreflight.t.sol above ${manifest.rounds.length}, ` +
         `re-run the preflight, and paste the new constants into ${RUNNER}.`,
   );
+});
+
+/** The Book the live run opens on. Read, not duplicated, like the hash. */
+function liveBook() {
+  const src = readFileSync(RUNNER, "utf8");
+  const m = src.match(/const BOOK\s*=\s*"(0x[0-9a-fA-F]{40})"/);
+  assert.ok(m, `could not find BOOK in ${RUNNER}; fix the pattern rather than deleting the test`);
+  return m[1].toLowerCase();
+}
+
+test("the collision check compares orders on the same Book", () => {
+  // AN ORDER NAMES ITS BOOK. Every keeper order's postTransferIn hook targets a Book (v2.md
+  // 3.2), so the Book's address is inside the order and therefore inside its hash: the
+  // same round number on two Books is two different hashes. With rooms there are several
+  // manifests, one per Book, and the check above is only meaningful against the manifest
+  // for the Book the live fill actually uses. If the runner moved to another Book and the
+  // manifest did not, "no collision" would be true and say nothing.
+  const manifest = JSON.parse(readFileSync(MANIFEST, "utf8"));
+  assert.equal(
+    manifest.book.toLowerCase(),
+    liveBook(),
+    `${MANIFEST} is for Book ${manifest.book} but ${RUNNER} opens on ${liveBook()}; point the ` +
+      `guard at the manifest for the live Book`,
+  );
+});
+
+test("the live order is in no other room's manifest either", () => {
+  // config/rounds-v2.json is the public room's manifest once the v2 keeper writes it. The
+  // hashes cannot collide while the orders name different Books (above), so this is the
+  // tripwire for the day a manifest is generated against the wrong Book.
+  const live = liveOrderHash();
+  for (const path of ["config/rounds-v2.json"]) {
+    if (!existsSync(path)) continue;
+    const m = JSON.parse(readFileSync(path, "utf8"));
+    const clash = m.rounds.find((r) => r.orderHash.toLowerCase() === live);
+    assert.equal(clash, undefined, clash && `the live order ${live} is round ${clash.round} of ${path} (Book ${m.book})`);
+  }
 });
 
 test("the live order is not the one already spent on mainnet", () => {
