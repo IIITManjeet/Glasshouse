@@ -22,10 +22,18 @@ ignition/deployments/*/build-info/
 # round out of the mainnet one. See the STATE_FILE comment in scripts/keeper.ts.
 .keeper-state.json
 .keeper-state.dryrun.json
+# The v2 keeper (KEEPER_BOOK=v2) keeps its own pair: a different table, and its queued batch.
+.keeper-state.v2.json
+.keeper-state.v2.dryrun.json
+# scripts/lib/state-lock.ts writes <state file>.lock while a keeper runs.
+.keeper-state*.lock
 
 # A keeper round table built for a Book on a LOCAL FORK (ROUNDS_V2_BOOK, see
 # test/fork/GenerateRounds.t.sol). Throwaway addresses; config/rounds-v2.json is the real one.
 config/rounds-v2.fork.json
+# The v2 live-fill order built for a room on a LOCAL FORK (LIVE_V2_BOOK, see
+# test/fork/LiveFillPreflight.t.sol). Same reasoning: config/live-fill-v2.json is the real one.
+config/live-fill-v2.fork.json
 
 # Next.js build output and deps
 web/node_modules/
