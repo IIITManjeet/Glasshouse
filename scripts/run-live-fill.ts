@@ -14,14 +14,22 @@ import {
 } from "viem";
 import { generatePrivateKey, privateKeyToAccount } from "viem/accounts";
 import { base } from "viem/chains";
-import { basePublicClient, baseTransport, waitForBlock, rpc } from "./lib/chain.ts";
+import { basePublicClient, baseTransport, waitForBlock, waitForDrandRound, rpc } from "./lib/chain.ts";
+import { bidsToOpen, openSealedBids, saltFor, sealBid } from "./lib/keeper-v2.ts";
+import { decrypt, encrypt, roundAt } from "../web/lib/tlock.ts";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { randomBytes } from "node:crypto";
 
 /**
  * ONE COMPLETE AUCTION ON BASE MAINNET, ENDING IN A REAL FILL.
  *
- *   npx hardhat run scripts/run-live-fill.ts --network base
+ *   npx hardhat run scripts/run-live-fill.ts --network base                  # the v1 Book
+ *   LIVE_BOOK=v2 npx hardhat run scripts/run-live-fill.ts --network base     # the v2 public room
+ *
+ * LIVE_BOOK picks the Book. `v1` (the default) is this file as it has always been; `v2`
+ * runs the same one-shot order on the v2 public room with a bonded maker and timelocked
+ * bids, and is described above `mainV2` at the bottom. The default stays v1 until the room
+ * is deployed and someone chooses to run against it.
  *
  * This supersedes `run-auction.ts`, which ran the lifecycle against
  * `orderHash = Date.now()` in hex. Nothing hashes to that, so no SwapVM program ever
@@ -629,7 +637,248 @@ async function main() {
   console.log(`\n  orderHash for the subgraph:  ${orderHash}\n`);
 }
 
-main().catch((e) => {
+// =====================================================================================
+// v2: THE SAME ONE-SHOT FILL, ON THE v2 PUBLIC ROOM (LIVE_BOOK=v2).
+// =====================================================================================
+//
+//   LIVE_BOOK=v2 npx hardhat run scripts/run-live-fill.ts --network base
+//   LIVE_BOOK=v2 DRY_RUN=1 BASE_RPC_URL=http://127.0.0.1:8545 LIVE_V2_BOOK=<fork room> \
+//     npx hardhat run scripts/run-live-fill.ts --network baseFork
+//
+// What changes from v1, and nothing else does:
+//   - the Book is the v2 public room, and the order is the preflight's LIVE_ROUND order
+//     built FOR THAT ROOM. A v2 order names its room twice, so its bytes cannot exist before
+//     the room does; test_PreflightV2_TheLiveRunFills writes them to config/live-fill-v2.json
+//     (or .fork.json for a fork room) and this reads them, rather than pasting constants;
+//   - the maker is bonded: `open` takes the house maker bond from config/auction.json
+//     `publicRoom`, and the maker checks its own offer in the winner's window (§3.1);
+//   - bids are sealed to a drand round (§4): `tlockRound = roundAt(T + M)` with T the
+//     timestamp of the first reveal block (§4.3), the salt carrying the bid (§4.4), and the
+//     maker opening both bids with `revealFor` once the beacon is out. D-v2-13 applies to
+//     each bid: a round already public at commitEnd gets random bytes and a self-reveal.
+// The LIVE_ROUND lever is the preflight's, unchanged: bump it there, re-run, and the file
+// is rewritten.
+
+const V2_GAS = { open: 400_000n, commit: 250_000n, reveal: 200_000n, checkOffer: 150_000n, claim: 150_000n } as const;
+
+async function mainV2() {
+  const conn = await network.create();
+  const readJson = (p: string) => JSON.parse(readFileSync(new URL(`../${p}`, import.meta.url), "utf8"));
+  const DRY_RUN = process.env.DRY_RUN === "1";
+  if (!DRY_RUN && process.env.LIVE_V2_BOOK) throw new Error("LIVE_V2_BOOK names a fork room; it is refused outside DRY_RUN=1.");
+  if (DRY_RUN) {
+    const version = String(await conn.provider.request({ method: "web3_clientVersion" }));
+    if (!/anvil|hardhat/i.test(version)) throw new Error(`DRY_RUN=1 but the node reports "${version}". Refusing: a dry run against real Base would spend real money.`);
+    if (!/127\.0\.0\.1|localhost/.test(process.env.BASE_RPC_URL ?? "")) throw new Error(`DRY_RUN=1 requires BASE_RPC_URL to point at the local fork; it is "${process.env.BASE_RPC_URL ?? "unset"}".`);
+    await conn.provider.request({ method: "anvil_impersonateAccount", params: [MAKER] } as any);
+    await conn.provider.request({ method: "anvil_setBalance", params: [MAKER, "0xde0b6b3a7640000"] } as any);
+    console.log("\n  *** DRY RUN on a local Base fork. Nothing here is real money. ***");
+  }
+
+  const DEP = readJson("config/deployments.json").base;
+  const recorded = getAddress(DEP.v2.publicRoom);
+  const ROOM = getAddress(process.env.LIVE_V2_BOOK ?? recorded) as `0x${string}`;
+  if (/^0x0{40}$/i.test(ROOM)) throw new Error("the v2 public room is a placeholder in config/deployments.json. On a fork, set LIVE_V2_BOOK.");
+  const orderFile = DRY_RUN && existsSync(new URL("../config/live-fill-v2.fork.json", import.meta.url)) ? "config/live-fill-v2.fork.json" : "config/live-fill-v2.json";
+  if (!existsSync(new URL(`../${orderFile}`, import.meta.url))) {
+    throw new Error(`${orderFile} does not exist. Run the preflight for this room first: ${DRY_RUN ? `LIVE_V2_BOOK=${ROOM} BASE_RPC_URL=<fork> ` : ""}forge test --match-test test_PreflightV2_TheLiveRunFills -vv`);
+  }
+  const LIVE = readJson(orderFile);
+  if (getAddress(LIVE.book) !== ROOM) throw new Error(`${orderFile} was built for ${LIVE.book}, not the room ${ROOM}. Re-run the preflight.`);
+  if (getAddress(LIVE.maker) !== getAddress(MAKER)) throw new Error(`${orderFile} was built for the maker ${LIVE.maker}.`);
+  const order = { maker: MAKER, traits: BigInt(LIVE.traits), data: LIVE.data as `0x${string}` };
+  const expectedAmountOut = BigInt(LIVE.expectedAmountOut);
+  const AUCTION = readJson("config/auction.json");
+  const MAKER_BOND = BigInt(AUCTION.publicRoom.makerBondWei);
+  const M = Number(readJson("config/drand.json").margins.advocated.M);
+  const roomAbi = readJson("subgraph/abis/GlasshouseBookV2.json") as any;
+
+  const [nodeAccount] = (await conn.provider.request({ method: "eth_accounts" })) as `0x${string}`[];
+  const account = DRY_RUN ? (MAKER as `0x${string}`) : nodeAccount;
+  pub = basePublicClient();
+  const maker = getAddress(account);
+  if (maker !== getAddress(MAKER)) throw new Error(`the keystore account is ${maker}, but the order was built for ${MAKER}.`);
+  const makerWallet = createWalletClient({ account, chain: base, transport: custom(conn.provider) });
+  const makerSend = async (to: `0x${string}`, data: `0x${string}`, gas: bigint, what: string, value = 0n) => {
+    const h = await makerWallet.sendTransaction({ to, data, gas, value });
+    const r = await mined(h, what);
+    console.log(link(h));
+    return r;
+  };
+
+  console.log("\n  Glasshouse v2 - live auction AND fill on the public room");
+  console.log("  ------------------------------------------------------------");
+  console.log(`  room        ${ROOM}${ROOM !== recorded ? "  (LIVE_V2_BOOK, a fork room)" : ""}`);
+  console.log(`  router      ${ROUTER}`);
+  console.log(`  maker       ${maker}, bond ${formatEther(MAKER_BOND)} WETH (config/auction.json publicRoom)`);
+  console.log(`  order       ${orderFile}, LIVE_ROUND ${LIVE.liveRound}`);
+
+  const head0 = await rpc(() => pub.getBlockNumber({ cacheTime: 0 }), "head");
+  const onChainHash = await pinned((blockNumber) => pub.readContract({ address: ROUTER, abi: routerAbi, functionName: "hash", args: [order], blockNumber }), head0, "router.hash(order)");
+  if (onChainHash.toLowerCase() !== String(LIVE.orderHash).toLowerCase()) {
+    throw new Error(`router.hash(order) is ${onChainHash}, but the preflight wrote ${LIVE.orderHash}. Re-run the preflight rather than shipping this.`);
+  }
+  const orderHash = onChainHash;
+  console.log(`  orderHash   ${orderHash}`);
+  const existing = await pinned((blockNumber) => pub.readContract({ address: ROOM, abi: roomAbi, functionName: "auctions", args: [maker, orderHash], blockNumber }), head0, "existing auction") as any;
+  if (BigInt(existing.commitEnd) !== 0n) throw new Error(`this order was already opened on the room (commitEnd ${existing.commitEnd}). It is spent: bump LIVE_ROUND in the preflight and re-run it.`);
+
+  // Both legs held and approved, plus the maker bond in WETH: the same checks as v1, and on
+  // a fork the shortfall is made up with fork-only cheats rather than failing the rehearsal.
+  const holdings: [`0x${string}`, string, bigint, number][] = [[WETH, "WETH", BALANCE_WETH + MAKER_BOND, 18], [USDC, "USDC", BALANCE_USDC, 6]];
+  for (const [token, label, need, decimals] of holdings) {
+    const held = (await pinned((blockNumber) => pub.readContract({ address: token, abi: erc20Abi, functionName: "balanceOf", args: [maker], blockNumber }), head0, `maker ${label}`)) as bigint;
+    if (held >= need) continue;
+    if (!DRY_RUN) throw new Error(`the maker holds ${formatUnits(held, decimals)} ${label} and this run needs ${formatUnits(need, decimals)} (declared depth${label === "WETH" ? " plus the maker bond" : ""}). Nothing has been spent.`);
+    if (label === "WETH") await makerSend(WETH, encodeFunctionData({ abi: erc20Abi, functionName: "deposit", args: [] }), GAS.wrap, "fork: maker wraps WETH", need - held);
+    else await conn.provider.request({ method: "anvil_dealERC20", params: [maker, USDC, toHex(need)] } as any);
+    console.log(`  fork: maker topped up to ${formatUnits(need, decimals)} ${label}`);
+  }
+  for (const [token, label, spender, need] of [[USDC, "USDC", AQUA, BALANCE_USDC], [WETH, "WETH", AQUA, BALANCE_WETH], [WETH, "WETH", ROOM, MAKER_BOND]] as const) {
+    const allowance = (await rpc(() => pub.readContract({ address: token, abi: erc20Abi, functionName: "allowance", args: [maker, spender] }), `${label} allowance`)) as bigint;
+    if (allowance < need) {
+      console.log(`  approving ${label} to ${spender === ROOM ? "the room (maker bond, F-v2-5)" : "Aqua"}`);
+      await makerSend(token, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [spender, need] }), GAS.approve, `${label} approve`);
+    }
+  }
+
+  // --- ephemeral bidders, exactly as v1 -----------------------------------------------------
+  const bidders = BIDS.map((bps, i) => {
+    const privateKey = generatePrivateKey();
+    return { bps, privateKey, salt: saltFor(bps, new Uint8Array(randomBytes(29))), account: privateKeyToAccount(privateKey), role: i === 0 ? "winner" : "rival" };
+  });
+  if (existsSync(KEYFILE)) {
+    const prev = JSON.parse(readFileSync(KEYFILE, "utf8")) as { role: string; address: `0x${string}` }[];
+    for (const old of prev) {
+      const bal = await rpc(() => pub.getBalance({ address: old.address }), "previous bidder balance");
+      if (bal > 0n) throw new Error(`${KEYFILE.pathname} still holds keys for ${old.address} (${old.role}) with ${formatEther(bal)} ETH. Sweep or delete it first.`);
+    }
+  }
+  writeFileSync(KEYFILE, JSON.stringify(bidders.map((b) => ({ role: b.role, address: b.account.address, privateKey: b.privateKey, bps: b.bps })), null, 2));
+  console.log(`  bidder keys written to ${KEYFILE.pathname} (gitignored, sweepable if this run dies)`);
+  const [winner, rival] = bidders;
+  const takerData = concat([LIVE.takerDataPrefix, winner.account.address]) as `0x${string}`;
+  for (const b of bidders) {
+    const h = await makerWallet.sendTransaction({ to: b.account.address, value: b.role === "winner" ? WINNER_GAS + SWAP_AMOUNT : RIVAL_GAS, gas: GAS.transfer });
+    await mined(h, `funding ${b.role}`);
+    console.log(`  ${b.account.address}  ${b.role}, bids ${b.bps} bps`);
+  }
+  if (DRY_RUN) {
+    for (const b of bidders) await conn.provider.request({ method: "anvil_setBalance", params: [b.account.address, "0xde0b6b3a7640000"] } as any);
+    console.log("  fork: bidders topped up to 1 ETH each (gas artifact only)");
+  }
+  const wallets = new Map<string, ReturnType<typeof createWalletClient>>();
+  const bidderSend = async (b: (typeof bidders)[number], to: `0x${string}`, data: `0x${string}`, gas: bigint, what: string, value = 0n) => {
+    let w = wallets.get(b.account.address);
+    if (!w) wallets.set(b.account.address, (w = createWalletClient({ account: b.account, chain: base, transport: baseTransport() })));
+    const h = await w.sendTransaction({ to, data, gas, value, account: b.account, chain: base });
+    const r = await mined(h, what);
+    console.log(link(h));
+    return r;
+  };
+  await bidderSend(winner, WETH, encodeFunctionData({ abi: erc20Abi, functionName: "deposit", args: [] }), GAS.wrap, "WETH deposit", SWAP_AMOUNT);
+  await bidderSend(winner, WETH, encodeFunctionData({ abi: erc20Abi, functionName: "approve", args: [ROUTER, SWAP_AMOUNT] }), GAS.approve, "WETH approve");
+
+  // --- ship, then open bonded with a timelock round -------------------------------------------
+  console.log("\n  shipping the strategy to Aqua");
+  await makerSend(AQUA, encodeFunctionData({ abi: aquaAbi, functionName: "ship", args: [ROUTER, encodeAbiParameters([orderTuple], [order]), [WETH, USDC], [BALANCE_WETH, BALANCE_USDC]] }), GAS.ship, "ship");
+
+  // §4.3: T = timestamp(commitEnd + 1) for an open in the next block, tlockRound = roundAt(T + M).
+  const hb = await rpc(() => pub.getBlock(), "head block");
+  const tlockRound = roundAt(Number(hb.timestamp) + 2 * (1 + Number(COMMIT_BLOCKS) + 1) + M);
+  console.log(`\n  opening bonded, sealed to drand round ${tlockRound} (M = ${M} s)`);
+  const params = {
+    router: ROUTER, commitBlocks: Number(COMMIT_BLOCKS), revealBlocks: Number(REVEAL_BLOCKS), tokenIn: WETH,
+    exclusiveBlocks: Number(EXCLUSIVE_BLOCKS), reserveBps: RESERVE_BPS, maxBps: MAX_BPS, bond: BOND,
+    makerBond: MAKER_BOND, offerToken: USDC, tlockRound: BigInt(tlockRound), minOffer: BALANCE_USDC,
+  };
+  const openReceipt = await makerSend(ROOM, encodeFunctionData({ abi: roomAbi, functionName: "open", args: [orderHash, params, []] }), V2_GAS.open, "open");
+  const opened = parseEventLogs({ abi: roomAbi, eventName: "AuctionOpened", logs: openReceipt.logs })[0] as any;
+  if (!opened) throw new Error("open() emitted no AuctionOpened");
+  const commitEnd = BigInt(opened.args.commitEnd);
+  const revealEnd = BigInt(opened.args.revealEnd);
+  const openBlock = await rpc(() => pub.getBlock({ blockNumber: openReceipt.blockNumber }), "open block");
+  console.log(`  opened in block ${openReceipt.blockNumber}; commitEnd ${commitEnd}, revealEnd ${revealEnd}, maker bond ${formatEther(BigInt(opened.args.makerBond))} WETH escrowed`);
+
+  // --- sealed commits ---------------------------------------------------------------------------
+  console.log("\n  committing sealed bids");
+  const sealedBy = new Map<string, boolean>();
+  for (const b of bidders) {
+    const now = await rpc(() => pub.getBlockNumber({ cacheTime: 0 }), "head");
+    if (now >= commitEnd) throw new Error(`the commit window closes at block ${commitEnd} and the chain is at ${now}`);
+    const s = sealBid({ tlockRound, commitEnd, ref: { number: openBlock.number, timestamp: openBlock.timestamp }, salt: b.salt, encrypt, randomBytes: (n) => new Uint8Array(randomBytes(n)) });
+    if (!s.sealed) console.log(`  D-v2-13 FALLBACK: drand round ${tlockRound} is public ${-s.staleness.margin} s before commitEnd; ${b.role} commits random bytes and reveals itself`);
+    sealedBy.set(b.account.address, s.sealed);
+    const commitment = await pinned((blockNumber) => pub.readContract({ address: ROOM, abi: roomAbi, functionName: "commitmentFor", args: [b.account.address, b.bps, b.salt], blockNumber }), now, "commitmentFor");
+    await bidderSend(b, ROOM, encodeFunctionData({ abi: roomAbi, functionName: "commit", args: [maker, orderHash, commitment, toHex(s.ciphertext), []] }), V2_GAS.commit, `commit by ${b.role}`);
+    console.log(`  ${b.account.address.slice(0, 10)}...  committed, ${s.sealed ? `sealed to round ${tlockRound}, ${s.staleness.margin} s past commitEnd` : "NOT sealed (D-v2-13)"}`);
+  }
+
+  // --- the maker opens both bids from the beacon (§4.8) -----------------------------------------
+  await waitFor(commitEnd + 1n, "the commit window to close");
+  const logs = parseEventLogs({ abi: roomAbi, eventName: "BidCommitted", logs: await rpc(() => pub.getLogs({ address: ROOM, fromBlock: openReceipt.blockNumber, toBlock: commitEnd }), "BidCommitted logs") })
+    .filter((l: any) => l.args.orderHash.toLowerCase() === orderHash.toLowerCase()) as any[];
+  const onChain = new Map<string, { commitment: `0x${string}`; revealed: boolean }>();
+  for (const l of logs) {
+    const bid = (await rpc(() => pub.readContract({ address: ROOM, abi: roomAbi, functionName: "bids", args: [maker, orderHash, l.args.bidder] }), "bid")) as any;
+    onChain.set(String(l.args.bidder).toLowerCase(), { commitment: bid.commitment, revealed: bid.revealed });
+  }
+  try {
+    const signature = await waitForDrandRound(tlockRound, { deadline: Date.now() + Math.max(0, Number(revealEnd - commitEnd) - 8) * 2000 });
+    console.log(`\n  drand round ${tlockRound} fetched and verified; the maker opens the bids`);
+    const committed = logs.map((l) => ({ bidder: l.args.bidder, commitIdx: Number(l.args.commitIdx), ciphertext: l.args.ciphertext }));
+    const { opened: open, skipped } = openSealedBids({ signature, bids: bidsToOpen(committed, onChain), onChain, reserveBps: RESERVE_BPS, maxBps: MAX_BPS, decrypt });
+    for (const s of skipped) console.log(`  could not open ${s.bidder}: ${s.reason}`);
+    for (const b of open) {
+      await makerSend(ROOM, encodeFunctionData({ abi: roomAbi, functionName: "revealFor", args: [maker, orderHash, b.bidder, b.bps, b.salt] }), V2_GAS.reveal, `revealFor ${b.bidder}`);
+      console.log(`  revealFor ${b.bidder.slice(0, 10)}...  decrypted ${b.bps} bps, opened by the maker`);
+    }
+  } catch (e: any) {
+    console.error(`  drand did not answer in time (${e?.message ?? e}); the bidders reveal themselves`);
+  }
+  for (const b of bidders) {
+    const bid = (await rpc(() => pub.readContract({ address: ROOM, abi: roomAbi, functionName: "bids", args: [maker, orderHash, b.account.address] }), "bid")) as any;
+    if (bid.revealed) continue;
+    await bidderSend(b, ROOM, encodeFunctionData({ abi: roomAbi, functionName: "reveal", args: [maker, orderHash, b.bps, b.salt] }), V2_GAS.reveal, `self-reveal by ${b.role}`);
+    console.log(`  ${b.role} self-revealed ${b.bps} bps${sealedBy.get(b.account.address) ? "" : " (D-v2-13)"}`);
+  }
+
+  // --- outcome, the maker's own offer check, the fill ---------------------------------------------
+  const afterReveal = await waitFor(revealEnd + 1n, "the reveal window to close");
+  const o = (await pinned((blockNumber) => pub.readContract({ address: ROOM, abi: roomAbi, functionName: "outcome", args: [maker, orderHash], blockNumber }), afterReveal, "final outcome")) as any;
+  console.log(`\n  winner ${o.winner} at ${o.clearingBps} bps, exclusive until ${o.exclusiveUntil}`);
+  if (getAddress(o.winner) !== getAddress(winner.account.address) || o.clearingBps !== BIDS[1]) {
+    throw new Error(`expected ${winner.account.address} to win paying ${BIDS[1]} bps, got ${o.winner} at ${o.clearingBps}`);
+  }
+  const check = await makerSend(ROOM, encodeFunctionData({ abi: roomAbi, functionName: "checkOffer", args: [maker, orderHash] }), V2_GAS.checkOffer, "checkOffer");
+  if (parseEventLogs({ abi: roomAbi, eventName: "MakerDefaulted", logs: check.logs }).length) throw new Error("the house's own offer check flagged MakerDefaulted: the offer was not there");
+  console.log("  checkOffer passed: the offer is shipped, declared, held and approved");
+
+  console.log("\n  the winner fills, inside its exclusive window, through the official Aqua");
+  const fillReceipt = await bidderSend(winner, ROUTER, encodeFunctionData({ abi: routerAbi, functionName: "swap", args: [order, SWAP_AMOUNT, takerData] }), GAS.fill, "fill");
+  const filled = parseEventLogs({ abi: roomAbi, eventName: "AuctionFilled", logs: fillReceipt.logs })[0] as any;
+  if (!filled) throw new Error("the fill was mined but the room recorded no AuctionFilled");
+  if (fillReceipt.blockNumber > BigInt(o.exclusiveUntil)) throw new Error(`the fill landed after the exclusive window (${fillReceipt.blockNumber} > ${o.exclusiveUntil}), at the base price`);
+  if (filled.args.amountOut !== expectedAmountOut) throw new Error(`expected ${expectedAmountOut} USDC out (the preflight), got ${filled.args.amountOut}`);
+  console.log(`  WETH in ${filled.args.amountIn}, USDC out ${filled.args.amountOut} (the preflight's figure), block ${fillReceipt.blockNumber} <= ${o.exclusiveUntil}`);
+
+  // --- settle, and the maker bond comes home ------------------------------------------------------
+  await waitFor(revealEnd + EXCLUSIVE_BLOCKS + 1n, "the exclusive window to elapse");
+  const settleReceipt = await makerSend(ROOM, encodeFunctionData({ abi: roomAbi, functionName: "settle", args: [maker, orderHash] }), GAS.settle, "settle");
+  const settled = parseEventLogs({ abi: roomAbi, eventName: "AuctionSettled", logs: settleReceipt.logs })[0] as any;
+  const claim = await makerSend(ROOM, encodeFunctionData({ abi: roomAbi, functionName: "claimMakerBond", args: [maker, orderHash] }), V2_GAS.claim, "claimMakerBond");
+  const mb = parseEventLogs({ abi: roomAbi, eventName: "MakerBondClaimed", logs: claim.logs })[0] as any;
+  console.log("\n  ------------------------------------------------------------");
+  console.log(`  settled winner  ${settled.args.winner} at ${settled.args.clearingBps} bps`);
+  console.log(`  forfeited       ${settled.args.winnerForfeited}, maker defaulted ${settled.args.makerDefaulted}`);
+  console.log(`  maker bond      ${formatEther(mb.args.amount)} WETH back to ${mb.args.to}, slashed ${mb.args.slashed}`);
+  console.log("  ------------------------------------------------------------");
+  console.log(`\n  orderHash for the subgraph:  ${orderHash}  (room ${ROOM})\n`);
+}
+
+const LIVE_BOOK = process.env.LIVE_BOOK ?? "v1";
+if (LIVE_BOOK !== "v1" && LIVE_BOOK !== "v2") throw new Error(`LIVE_BOOK must be "v1" or "v2", not "${LIVE_BOOK}"`);
+(LIVE_BOOK === "v2" ? mainV2() : main()).catch((e) => {
   console.error(e);
   process.exitCode = 1;
 });
