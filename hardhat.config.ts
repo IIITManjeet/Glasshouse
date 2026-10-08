@@ -46,12 +46,17 @@ export default defineConfig({
   //
   // Narrower than foundry.toml deliberately: `readWriteFile` grants the files the
   // generator writes (the v1 table, the v2 table and its gitignored fork variant), and
-  // `readFile` the one it reads addresses from, not the whole ./config directory.
+  // `readFile` the two they read (addresses, and the house maker bond the v2 live-fill
+  // preflight opens with), not the whole ./config directory. The live-fill pair is the v2
+  // order test/fork/LiveFillPreflight.t.sol writes once the room has an address.
   test: {
     solidity: {
       fsPermissions: {
-        readWriteFile: ["./config/rounds.json", "./config/rounds-v2.json", "./config/rounds-v2.fork.json"],
-        readFile: ["./config/deployments.json"],
+        readWriteFile: [
+          "./config/rounds.json", "./config/rounds-v2.json", "./config/rounds-v2.fork.json",
+          "./config/live-fill-v2.json", "./config/live-fill-v2.fork.json",
+        ],
+        readFile: ["./config/deployments.json", "./config/auction.json"],
       },
     },
   },
