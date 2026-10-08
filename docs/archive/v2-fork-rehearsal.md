@@ -17,7 +17,7 @@ Linked from [`DEPLOY.md` v2.3](../../DEPLOY.md#v23-fork-rehearsal). Tooling:
 | at least three queued rounds, maker bond > 0, timelock | yes: three rounds in one `enqueue`, 0.000005 WETH maker bond each (`config/auction.json` `publicRoom`), real drand quicknet ciphertexts opened with `revealFor` |
 | a deliberate dock mid-window, `MakerDefaulted`, the winner's claim | yes, round 2 |
 | `DRY_RUN=1` keeper | **not yet**: the keeper is v1 until Phase 5. `scripts/rehearse-v2.ts` does the keeper's v2 job (openNext, decrypt, revealFor, checkOffer, settleAndOpenNext) |
-| `verify-run.mjs --factory` | **not yet**: Phase 7 |
+| `verify-run.mjs --factory` | yes, on a second rehearsal for Phase 7 (below): 12 of 12 |
 | subgraph handlers under matchstick | **not here**: Phase 4, a separate workstream |
 
 Re-run this step with the real v2 keeper and verifier before asking for approval.
@@ -75,6 +75,47 @@ readable at commit. Proposed fixes are in the Phase 2 report, not in `v2.md`: th
 should refuse to seal to a round whose publication time is not after `commitEnd`, and should
 instead send random bytes and self-reveal. A later Book could take a round offset at enqueue
 rather than an absolute round.
+
+## Phase 7: the verifier against a second rehearsal (2026-10-08)
+
+The same steps, re-run for Phase 7 on a fresh fork: anvil forked from the public endpoint at
+block 52,334,954 (port 8547), `--deployment-id rehearsal-phase7-fork`, factory
+`0xA3Cf80b09ff9071e74a11125BD532962D5597C42`, public room
+`0x6A700aC423c33583CbD417fa7C308f57C26Cbff5` (throwaway fork addresses). `rehearse-v2.ts`
+ran the same three rounds, now with the 0.000006 WETH maker bond (`config/auction.json`),
+48 transactions, room escrow 0 at the end. Then the verifier,
+which discovered the room from `RoomCreated` and was given nothing else:
+
+```
+$ node scripts/verify-run.mjs --rpc http://127.0.0.1:8547 --factory 0xA3Cf80b09ff9071e74a11125BD532962D5597C42 --from 52334950
+  factory 0xA3Cf80b09ff9071e74a11125BD532962D5597C42
+  room   0x6a700ac423c33583cbd417fa7c308f57c26cbff5  "Glasshouse" (RoomCreated at 52334956)
+  range  52334950 .. 52335212
+  found  34 log(s), 3 auction(s)
+  pass  LIFECYCLE       3 of 3 ran open -> commit -> reveal -> settle; 6 commits, 6 reveals, 2 fills
+  pass  REPLAY          3 settlements re-derived from the raw reveals match settle()
+  pass  PRICE_SET_BY    3 of 3 cleared at the runner-up's bid (250 bps)
+  pass  SITE_DERIVATION
+  pass  TRANSLITERATION
+  pass  PHASE
+  pass  RESERVE_RULE
+  pass  BONDS           every bidder bond returned
+  pass  ROOMS           1 room, with code, inviteRoot() equal to the event's (0, public)
+  pass  REVEALED_BY     6 reveals sent by the keeper, each on a timelocked round with a ciphertext
+  pass  MAKER_BOND      1 default, slashed to the winner; 2 returned to the maker
+  pass  QUEUE           3 openings at or after notBefore, in queue order, after the previous settle
+  12 passed, 0 failed, 0 not applicable, of 12 checks at block 52335212
+```
+
+(Detail lines shortened here.) What this run does not exercise: an unrevealed bond, so the
+D-v2-3 recipient rule inside MAKER_BOND ran over no forfeit here; it is covered by
+`test/js/verify-run-v2.test.js`. The run's decoded logs are recorded in
+`test/js/vectors/v2-fork-rehearsal.json` and re-checked by that test.
+
+The drand margin again: rounds 2 and 3 opened 1 and 2 blocks after `notBefore`, and round 3's
+sealed round was 2 drand rounds earlier than `roundAt(T + M)` (32,885,490 against
+32,885,492): it published 68 s after the opening block, 6 s after commits closed instead of
+the intended 12. Still sealed, but this is D-v2-13's exposure, seen a second time.
 
 ## Log
 

@@ -276,8 +276,14 @@ checks the room's escrow is empty. It logs the gas and L1 data fee of every tran
 **The log: [`docs/archive/v2-fork-rehearsal.md`](./docs/archive/v2-fork-rehearsal.md).**
 
 What §9 step 3 asks for that this phase could not yet run: the v2 keeper (`DRY_RUN=1` with
-`KEEPER_MAKER_BOND_WEI`) is Phase 5, `verify-run.mjs --factory` is Phase 7, and the subgraph
-handlers under matchstick belong to Phase 4. `rehearse-v2.ts` stands in for the keeper.
+`KEEPER_MAKER_BOND_WEI`) is Phase 5, and the subgraph handlers under matchstick belong to
+Phase 4. `rehearse-v2.ts` stands in for the keeper. `verify-run.mjs --factory` (Phase 7) has
+been run against a second rehearsal, 12 of 12; the log has it. Run it after every rehearsal:
+
+```sh
+node scripts/verify-run.mjs --rpc http://127.0.0.1:8545 --factory <fork factory> --from <fork block>
+```
+
 Re-run this step with the real keeper and verifier before asking for approval.
 
 ## v2.4 Stop. User approval.
@@ -311,12 +317,15 @@ forge test --match-test test_GenerateRoundsV2Table -vv   # writes config/rounds-
 
 `graph codegen && graph build && graph test`, deploy to Studio as a new version, publish to
 the network (an Arbitrum One transaction, as before), wait for sync, then run
-`scripts/cross-check-subgraph.mjs` against it.
+`scripts/cross-check-subgraph.mjs --id <v2 subgraph id> --factory <factory> --book <v1 Book>`
+against it. It matches auctions by the subgraph's Book-prefixed id, so it needs the 2.0.0
+schema and refuses the v0.9 deployment.
 
 ## v2.7 Site (after approval)
 
 Point `NEXT_PUBLIC_SUBGRAPH_URL` at the v2 version. The public room becomes the front page.
-Re-emit `/evidence` with `verify-run.mjs --emit --factory …`.
+Re-emit `/evidence` with `verify-run.mjs --emit --factory <factory> --book <v1 Book>`, so the
+legacy room is verified beside the new ones.
 
 ## v2.8 Keeper (after approval)
 
