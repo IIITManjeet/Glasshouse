@@ -187,6 +187,7 @@ KEEPER_PAUSE_BLOCKS=600 npx hardhat run scripts/keeper.ts --network base
 | `KEEPER_MAX_ROUNDS` | all remaining | Stop after N rounds. Use it for the first live run. |
 | `KEEPER_PAUSE_BLOCKS` | `0` | Blocks to wait between rounds. `0` runs them back to back. |
 | `DRY_RUN` | unset | Refuses to run unless the node reports itself as a fork. |
+| `KEEPER_BOOK` | `v1` | `v2` runs the v2 public room instead (see v2.8). `v1` is this keeper, unchanged. |
 
 **`KEEPER_PAUSE_BLOCKS` exists because unpaced is wrong for anything but a live demo.**
 A round is ~135 blocks, so 300 rounds back to back exhaust the table in about 22 hours —
@@ -275,10 +276,39 @@ checks the room's escrow is empty. It logs the gas and L1 data fee of every tran
 
 **The log: [`docs/archive/v2-fork-rehearsal.md`](./docs/archive/v2-fork-rehearsal.md).**
 
-What §9 step 3 asks for that this phase could not yet run: the v2 keeper (`DRY_RUN=1` with
-`KEEPER_MAKER_BOND_WEI`) is Phase 5, `verify-run.mjs --factory` is Phase 7, and the subgraph
-handlers under matchstick belong to Phase 4. `rehearse-v2.ts` stands in for the keeper.
-Re-run this step with the real keeper and verifier before asking for approval.
+### The v2 keeper on the fork (Phase 5)
+
+The real keeper replaces `rehearse-v2.ts` for this step. Run anvil with `--block-time 2`
+so the fork makes blocks on Base's clock by itself (the keeper waits for blocks and for drand
+in wall time, like it will on mainnet), deploy and generate the table as above, then:
+
+```bash
+anvil --fork-url "${BASE_RPC_URL:-https://mainnet.base.org}" --chain-id 8453 --block-time 2
+
+KEEPER_BOOK=v2 DRY_RUN=1 BASE_RPC_URL=http://127.0.0.1:8545 KEEPER_V2_BOOK=<public room> \
+  KEEPER_COMMIT_BLOCKS=30 KEEPER_REVEAL_BLOCKS=30 KEEPER_MAX_ROUNDS=4 KEEPER_K=4 \
+  KEEPER_BOND_WEI=20000000000000 KEEPER_DRY_RUN_VISITORS=2 \
+  KEEPER_DRY_RUN_DOCK_ROUND=2 KEEPER_DRY_RUN_LATE_ROUND=4 KEEPER_DRY_RUN_LATE_BLOCKS=10 \
+  npx hardhat run scripts/keeper.ts --network baseFork
+```
+
+The `KEEPER_DRY_RUN_*` levers add two visitor bidders (anvil dev accounts) so `revealFor`
+has other people's bids to open, have the maker dock round 2 inside the winner's window, and
+open round 4 ten blocks late so its drand round is already public at `commitEnd` and the
+D-v2-13 fallback fires. The keeper refuses all of them, and `KEEPER_V2_BOOK`, without
+`DRY_RUN=1`.
+
+**The keeper's log: [`docs/archive/v2-keeper-fork-session.md`](./docs/archive/v2-keeper-fork-session.md).**
+`MakerDefaulted` on the docked round with the winner taking the maker bond, clean claims on
+the other three, and the fallback on the late round.
+
+The v2 live fill rehearses the same way: `BASE_RPC_URL=<fork> LIVE_V2_BOOK=<room> forge test
+--match-test test_PreflightV2_TheLiveRunFills` writes `config/live-fill-v2.fork.json`, then
+`LIVE_BOOK=v2 DRY_RUN=1 BASE_RPC_URL=<fork> LIVE_V2_BOOK=<room> npx hardhat run
+scripts/run-live-fill.ts --network baseFork`.
+
+Still to run before asking for approval: `verify-run.mjs --factory` against the fork (Phase
+7) and the subgraph handlers under matchstick (Phase 4).
 
 ## v2.4 Stop. User approval.
 
@@ -330,7 +360,32 @@ One bounded, watched mainnet session with dust, bonded and timelocked
 | `makerBondWei` | 6,000,000,000,000 (0.000006 WETH) | about three rounds of a bidder's gas with the first (cold) reveal, measured on the fork; the rehearsal ran at the earlier 5e12, sized on the mean reveal; arithmetic in `config/auction.json` and the rehearsal log |
 | `tipWei` | 0 | while the house keeper runs; a small tip once it is meant to run unattended |
 
-One WETH approval from the maker to the room must cover `K * (makerBond + tip)` (F-v2-5).
+One WETH approval from the maker to the room must cover `K * (makerBond + tip)` (F-v2-5);
+the keeper approves `2 * K * (makerBond + tip + house bond)` so the house's own bidder bonds
+fit too.
+
+```bash
+KEEPER_BOOK=v2 KEEPER_MAX_ROUNDS=3 npx hardhat run scripts/keeper.ts --network base
+```
+
+The room comes from `config/deployments.json` and the orders from `config/rounds-v2.json`
+(v2.5). Extra variables for v2, beside the v1 ones:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `KEEPER_K` | `publicRoom.K` (12) | rounds shipped and enqueued per batch, capped by `KEEPER_MAX_ROUNDS` |
+| `KEEPER_MAKER_BOND_WEI` | `publicRoom.makerBondWei` | maker bond per round, in WETH |
+| `KEEPER_TIP_WEI` | `publicRoom.tipWei` (0) | tip paid to whoever calls `openNext` |
+| `KEEPER_TLOCK` | on | `0` opens rounds without a timelock (D-v2-6 says on by default) |
+| `KEEPER_TLOCK_MARGIN_S` | `config/drand.json` M | margin M of §4.3; 12 s for the advocated windows, 30 s otherwise |
+
+**`KEEPER_PAUSE_BLOCKS` is also the slack for a late round.** A queued round's drand round is
+fixed at `enqueue` (D-v2-13), and a round opened late settles late, which delays the next
+one. With a pause of at least the lateness, the next round still opens at its `notBefore`;
+with none, lateness carries forward and the keeper falls back to unsealed bids until it is
+absorbed. The keeper's state lives in `.keeper-state.v2.json` (and `.v2.dryrun.json` on a fork);
+stopping mid-batch leaves the rest of the batch queued with its bonds escrowed, and a re-run
+continues it.
 
 ## v2.9 Documents (after approval)
 
