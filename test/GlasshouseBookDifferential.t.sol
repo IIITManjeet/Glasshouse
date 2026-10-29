@@ -56,7 +56,7 @@ contract GlasshouseBookDifferentialTest is Test {
 
     function setUp() public {
         v1 = new GlasshouseBook();
-        v2 = new GlasshouseBookV2(bytes32(0), address(0));
+        v2 = new GlasshouseBookV2(bytes32(0), address(0), ROUTER);
         token = new DiffToken();
         for (uint256 i; i < BIDDERS; i++) {
             address b = _bidder(i);
@@ -239,11 +239,17 @@ contract GlasshouseBookDifferentialTest is Test {
         } else if (action == 8) {
             bytes memory c = abi.encodeWithSignature("claimBond(address,bytes32)", maker, orderHash);
             _both(bidder, c, c);
-        } else {
-            bytes memory c = _next(2) == 0
-                ? abi.encodeWithSignature("claimForfeit(bytes32)", orderHash)
-                : abi.encodeWithSignature("claimUnrevealed(bytes32,address)", orderHash, bidder);
+        } else if (_next(2) == 0) {
+            bytes memory c = abi.encodeWithSignature("claimForfeit(bytes32)", orderHash);
             _both(maker, c, c);
+        } else {
+            // v2 burns the bond instead of paying the maker, and names the maker rather
+            // than reading it from the caller. Escrow leaves both Books the same way.
+            _both(
+                maker,
+                abi.encodeWithSignature("claimUnrevealed(bytes32,address)", orderHash, bidder),
+                abi.encodeWithSignature("claimUnrevealed(address,bytes32,address)", maker, orderHash, bidder)
+            );
         }
     }
 

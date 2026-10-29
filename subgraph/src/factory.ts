@@ -19,7 +19,7 @@ import { getOrCreateAccount, getOrCreateProtocol, newEventId, roomId, touchUsage
 
 const ZERO_ROOT = "0x0000000000000000000000000000000000000000000000000000000000000000";
 
-// Source: create(), src/book/GlasshouseBookFactory.sol:52-58.
+// Source: create(), src/book/GlasshouseBookFactory.sol:57-63.
 
 export function handleRoomCreated(event: RoomCreated): void {
   const protocol = getOrCreateProtocol(event.block);

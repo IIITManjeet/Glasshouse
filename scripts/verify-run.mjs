@@ -595,9 +595,11 @@ export function checkRevealedBy(auctions) {
  * emitted"; a default lies inside the winner's window, on a bonded round with a winner; the
  * maker bond goes to the winner (slashed) iff the maker defaulted, else to the maker, for
  * the full amount; a slash never sits beside a ForfeitClaimed or winnerForfeited; and every
- * UnrevealedForfeited pays the winner when the maker defaulted and the maker otherwise
- * (D-v2-3).
+ * UnrevealedForfeited pays the winner when the maker defaulted (D-v2-3) and burns the bond
+ * otherwise. Never the maker: a maker who collected it would get its withheld shills back.
  */
+const BURN = "0x000000000000000000000000000000000000dead";
+
 export function checkMakerBond(auctions) {
   const v2 = auctions.filter((a) => a.version === "v2");
   const bonded = v2.filter((a) => a.makerBond !== null && a.makerBond !== "0");
@@ -641,11 +643,11 @@ export function checkMakerBond(auctions) {
       held++;
     }
     for (const f of a.unrevealedForfeits) {
-      const want = defaulted ? winner : a.maker;
+      const want = defaulted ? winner : BURN;
       if (f.recipient !== want) {
         bad.push(
           id + " unrevealed bond of " + short10(f.bidder) + " went to " + short10(f.recipient) +
-            ", should go to the " + (defaulted ? "winner" : "maker") + " " + short10(want) + " (D-v2-3)",
+            ", should go to " + (defaulted ? "the winner " + short10(want) + " (D-v2-3)" : "the burn address " + short10(want)),
         );
       }
     }
@@ -657,8 +659,8 @@ export function checkMakerBond(auctions) {
         detail:
           bonded.length + " bonded round(s): " + defaults + " maker default(s), " + slashed + " bond(s) slashed to the winner, " +
           returned + " returned to the maker, " + held + " still held. Each default sits inside the winner's window and matches " +
-          "settle's flag, and no slash sits beside a winner forfeit. " + forfeits + " unrevealed forfeit(s), each paid to the " +
-          "maker, or to the winner where the maker defaulted (D-v2-3).",
+          "settle's flag, and no slash sits beside a winner forfeit. " + forfeits + " unrevealed forfeit(s), each burned, " +
+          "or paid to the winner where the maker defaulted (D-v2-3).",
       }
     : { ok: false, detail: bad.join("; ") };
 }

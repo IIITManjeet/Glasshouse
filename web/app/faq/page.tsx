@@ -272,7 +272,7 @@ export default function FaqPage() {
           </P>
         </Q>
 
-        {/* Lifted: README.md:96-97. */}
+        {/* Lifted: README.md "Why sealed rather than open". */}
         <Q id="sealed">
           <P>
             Sealed rather than open, for{" "}
@@ -280,6 +280,13 @@ export default function FaqPage() {
             second-price auction lets the maker insert a bid just under the top. A commitment
             is a hash of the bid, a salt and the order, so until the reveal window opens there
             is nothing for anyone — the maker included — to read and bid against.
+          </P>
+          <P>
+            Sealing alone is not enough, though. Reveals are optional, so a maker can seal
+            several shill bids and, once the honest bids are open, reveal only the one just
+            under the top. On the deployed v1 Book that costs the maker nothing, because the
+            bonds of the shills it never reveals are paid back to it. v2 burns those bonds, so
+            each withheld shill costs the maker a bond.
           </P>
         </Q>
       </section>

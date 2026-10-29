@@ -355,7 +355,7 @@ contract GlasshouseVMTest is Test {
     ///      arguments, prices identically at every phase: blocked while bidding, the
     ///      second price inside the window, the outsider excluded, base price after.
     function test_GatePricesIdenticallyAgainstAV2Book() public {
-        GlasshouseBookV2 bookV2 = new GlasshouseBookV2(bytes32(0), address(0));
+        GlasshouseBookV2 bookV2 = new GlasshouseBookV2(bytes32(0), address(0), address(router));
         GlasshouseBook bookV1 = book;
 
         // One order per Book: the Book address is part of the program, so of the hash.

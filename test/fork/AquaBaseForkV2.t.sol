@@ -95,9 +95,9 @@ contract AquaBaseForkV2 is Test {
         rival = makeAddr("rival");
         stranger = makeAddr("stranger");
 
-        factory = new GlasshouseBookFactory(AQUA);
-        book = GlasshouseBookV2(factory.create(bytes32(0), "Glasshouse"));
         router = new GlasshouseRouter(AQUA, WETH, address(this), "GlasshouseRouter", "1.0.0");
+        factory = new GlasshouseBookFactory(AQUA, address(router));
+        book = GlasshouseBookV2(factory.create(bytes32(0), "Glasshouse"));
 
         // The maker holds the USDC it offers and the WETH its bond is paid in.
         vm.deal(maker, 100 ether);

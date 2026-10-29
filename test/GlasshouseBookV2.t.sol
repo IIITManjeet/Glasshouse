@@ -92,7 +92,7 @@ abstract contract BookV2Fixture is Test {
 
     function setUp() public virtual {
         aqua = new MockAqua();
-        book = new GlasshouseBookV2(bytes32(0), address(aqua));
+        book = new GlasshouseBookV2(bytes32(0), address(aqua), ROUTER);
         token = new V2Token("Bond", "BOND");
         offer = new V2Token("Offer", "OFR");
         _fundMaker(MAKER);
@@ -712,24 +712,15 @@ contract GlasshouseBookV2V1SuiteTest is BookV2Fixture {
         assertEq(token.balanceOf(b) - beforeB, BOND, "loser keeps its bond");
     }
 
-    function test_Settle_MakerCannotForgeAForfeitByMisconfiguringTheRouter() public {
+    /// @dev v2 differs from v1 here: the router is pinned, so the maker cannot name
+    ///      one at all. A router of the maker's choosing could report a fill that never
+    ///      happened and take the winner's bond (KupiaSec report, 2026-10).
+    function test_Open_RefusesARouterOtherThanThePinnedOne() public {
         OpenParams memory p = _params();
         p.router = address(0xDEAD);
-        (uint40 commitEnd, uint40 revealEnd) = _openWith(MAKER, ORDER, p);
-
-        address a = _bidder(1);
-        _commit(a, 300, "s");
-        vm.roll(commitEnd + 1);
-        _reveal(a, 300, "s");
-        vm.roll(revealEnd + EXCLUSIVE_BLOCKS + 1);
-
-        book.settle(MAKER, ORDER);
-        assertFalse(book.auctions(MAKER, ORDER).winnerForfeited, "misconfiguration is not a no-show");
-
-        uint256 beforeA = token.balanceOf(a);
-        vm.prank(a);
-        book.claimBond(MAKER, ORDER);
-        assertEq(token.balanceOf(a) - beforeA, BOND, "bidder made whole");
+        vm.prank(MAKER);
+        vm.expectRevert(IGlasshouseBookV2.WrongRouter.selector);
+        book.open(ORDER, p, noProof);
     }
 
     function test_Settle_SomeoneElseFilled_WinnerForfeitsToMaker() public {
@@ -772,10 +763,13 @@ contract GlasshouseBookV2V1SuiteTest is BookV2Fixture {
         vm.roll(revealEnd + EXCLUSIVE_BLOCKS + 1);
         book.settle(MAKER, ORDER);
 
+        // v2 differs from v1 here: the bond is burned, not paid to the maker.
         uint256 beforeMaker = token.balanceOf(MAKER);
-        vm.prank(MAKER);
-        book.claimUnrevealed(ORDER, b);
-        assertEq(token.balanceOf(MAKER) - beforeMaker, BOND, "silent bidder forfeits");
+        uint256 beforeBurn = token.balanceOf(book.BURN());
+        vm.prank(STRANGER);
+        book.claimUnrevealed(MAKER, ORDER, b);
+        assertEq(token.balanceOf(book.BURN()) - beforeBurn, BOND, "silent bidder forfeits");
+        assertEq(token.balanceOf(MAKER), beforeMaker, "maker collects nothing");
 
         vm.prank(b);
         vm.expectRevert(IGlasshouseBookV2.NothingToClaim.selector);
@@ -787,9 +781,8 @@ contract GlasshouseBookV2V1SuiteTest is BookV2Fixture {
         vm.roll(revealEnd + EXCLUSIVE_BLOCKS + 1);
         book.settle(MAKER, ORDER);
 
-        vm.prank(MAKER);
         vm.expectRevert(IGlasshouseBookV2.NothingToClaim.selector);
-        book.claimUnrevealed(ORDER, a);
+        book.claimUnrevealed(MAKER, ORDER, a);
     }
 
     function test_Settle_FilledBySomeoneElse_StillForfeits() public {
@@ -1120,7 +1113,7 @@ contract GlasshouseBookV2Test is BookV2Fixture {
 
     /// @dev A bond nothing could ever slash is refused, not accepted and ignored.
     function test_MakerBond_NoEvidencePathOnABookWithoutAqua() public {
-        GlasshouseBookV2 blind = new GlasshouseBookV2(bytes32(0), address(0));
+        GlasshouseBookV2 blind = new GlasshouseBookV2(bytes32(0), address(0), ROUTER);
         OpenParams memory p = _bondedParams();
         vm.prank(MAKER);
         vm.expectRevert(IGlasshouseBookV2.NoEvidencePath.selector);
@@ -1160,12 +1153,17 @@ contract GlasshouseBookV2Test is BookV2Fixture {
 
     /// @dev Shipped under a different app is not shipped for this router.
     function test_MakerBond_NotShipped_UnderAnotherRouter() public {
-        _ship(MAKER, ORDER, MIN_OFFER);
-        OpenParams memory p = _bondedParams();
-        p.router = address(0xDEAD);
+        address[] memory tokens = new address[](2);
+        tokens[0] = address(offer);
+        tokens[1] = address(token);
+        uint256[] memory amounts = new uint256[](2);
+        amounts[0] = MIN_OFFER;
+        vm.prank(MAKER);
+        aqua.shipHash(address(0xDEAD), ORDER, tokens, amounts);
+
         vm.prank(MAKER);
         vm.expectRevert(IGlasshouseBookV2.NotShipped.selector);
-        book.open(ORDER, p, noProof);
+        book.open(ORDER, _bondedParams(), noProof);
     }
 
     function test_MakerBond_RequiresANonEmptyPromise() public {
@@ -1436,8 +1434,8 @@ contract GlasshouseBookV2Test is BookV2Fixture {
         uint256 winnerBefore = token.balanceOf(winner);
         vm.expectEmit(address(book));
         emit IGlasshouseBookV2.UnrevealedForfeited(MAKER, ORDER, silent, BOND, winner);
-        vm.prank(MAKER);
-        book.claimUnrevealed(ORDER, silent);
+        vm.prank(STRANGER);
+        book.claimUnrevealed(MAKER, ORDER, silent);
 
         assertEq(token.balanceOf(MAKER), makerBefore, "maker profited from its default");
         assertEq(token.balanceOf(winner) - winnerBefore, BOND, "winner not paid the forfeit");
@@ -1560,7 +1558,7 @@ contract GlasshouseBookV2Test is BookV2Fixture {
         leaves[0] = TestMerkle.leaf(MEMBER_A);
         leaves[1] = TestMerkle.leaf(MEMBER_B);
         leaves[2] = TestMerkle.leaf(MAKER);
-        room = new GlasshouseBookV2(TestMerkle.root(leaves), address(aqua));
+        room = new GlasshouseBookV2(TestMerkle.root(leaves), address(aqua), ROUTER);
         for (uint256 i; i < 3; i++) {
             address who = i == 0 ? MEMBER_A : i == 1 ? MEMBER_B : OUTSIDER;
             token.mint(who, 100 ether);
@@ -1664,7 +1662,7 @@ contract GlasshouseBookV2Test is BookV2Fixture {
             members[i] = address(uint160(uint256(keccak256(abi.encode(seed, i))) | 1));
             leaves[i] = TestMerkle.leaf(members[i]);
         }
-        GlasshouseBookV2 room = new GlasshouseBookV2(TestMerkle.root(leaves), address(0));
+        GlasshouseBookV2 room = new GlasshouseBookV2(TestMerkle.root(leaves), address(0), ROUTER);
 
         uint256 m = uint256(rawIndex) % n; // the opener
         uint256 c = (m + 1 + uint256(keccak256(abi.encode(seed, "c"))) % (n - 1)) % n; // a different committer
@@ -1764,7 +1762,7 @@ contract GlasshouseBookV2Test is BookV2Fixture {
         vm.expectRevert(IGlasshouseBookV2.BadWindow.selector);
         book.enqueue(rounds, noProof);
 
-        GlasshouseBookV2 blind = new GlasshouseBookV2(bytes32(0), address(0));
+        GlasshouseBookV2 blind = new GlasshouseBookV2(bytes32(0), address(0), ROUTER);
         rounds[0] = _round(keccak256("q0"), 0, 0, true);
         vm.prank(MAKER);
         vm.expectRevert(IGlasshouseBookV2.NoEvidencePath.selector);
@@ -2013,6 +2011,76 @@ contract GlasshouseBookV2Test is BookV2Fixture {
         _settleCurrent(MAKER);
         assertEq(token.balanceOf(address(book)), 0, "escrow not drained");
         assertEq(token.balanceOf(OPENER), 2 * uint256(TIP), "two tips");
+    }
+}
+
+/// @title GlasshouseBookV2MakerAttacksTest
+/// @notice The two attacks in the KupiaSec report (2026-10), both of which worked on v2
+///         before the fix and still work on the deployed v1 Book.
+contract GlasshouseBookV2MakerAttacksTest is BookV2Fixture {
+    /// @dev The maker commits a ladder of shills, reveals only the rung under the honest
+    ///      top, and stays silent on the rest. It still moves the price -- sealing cannot
+    ///      stop a selective reveal -- but every silent rung now costs it a bond, burned.
+    function test_ShillLadder_CostsTheMakerABondPerSilentRung() public {
+        (uint40 commitEnd, uint40 revealEnd) = _open();
+        address honest = _bidder(1);
+        _commit(honest, 400, "h");
+
+        address[4] memory shills = [_bidder(10), _bidder(11), _bidder(12), _bidder(13)];
+        uint24[4] memory ladder = [uint24(100), 200, 300, 390];
+        uint256 makerSide = token.balanceOf(MAKER);
+        for (uint256 i; i < 4; i++) {
+            makerSide += token.balanceOf(shills[i]);
+            _commit(shills[i], ladder[i], "s");
+        }
+
+        vm.roll(commitEnd + 1);
+        _reveal(honest, 400, "h");
+        _reveal(shills[3], 390, "s");
+        vm.roll(revealEnd + 1);
+        assertEq(book.outcome(MAKER, ORDER).clearingBps, 390, "a revealed shill still sets the price");
+
+        vm.roll(revealEnd + EXCLUSIVE_BLOCKS + 1);
+        book.settle(MAKER, ORDER);
+        for (uint256 i; i < 3; i++) book.claimUnrevealed(MAKER, ORDER, shills[i]);
+        vm.prank(shills[3]);
+        book.claimBond(MAKER, ORDER);
+
+        uint256 makerSideAfter = token.balanceOf(MAKER);
+        for (uint256 i; i < 4; i++) makerSideAfter += token.balanceOf(shills[i]);
+        assertEq(makerSide - makerSideAfter, 3 * BOND, "each silent rung costs the maker its bond");
+        assertEq(token.balanceOf(book.BURN()), 3 * BOND, "and the bonds are burned");
+    }
+
+    /// @dev Only the maker would want to call it, and the maker no longer gains, so it
+    ///      must not depend on the maker calling.
+    function test_ClaimUnrevealed_IsPermissionless() public {
+        (, uint40 revealEnd) = _open();
+        address silent = _bidder(1);
+        _commit(silent, 300, "s");
+        vm.roll(revealEnd + EXCLUSIVE_BLOCKS + 1);
+        book.settle(MAKER, ORDER);
+
+        vm.prank(STRANGER);
+        book.claimUnrevealed(MAKER, ORDER, silent);
+        assertTrue(book.bids(MAKER, ORDER, silent).bondClaimed, "stranger could not forfeit it");
+    }
+
+    /// @dev With the router pinned, the maker cannot report a fill that never happened.
+    function test_FakeFill_FromAnyoneButThePinnedRouter_Reverts() public {
+        (uint40 commitEnd,) = _open();
+        address honest = _bidder(1);
+        _commit(honest, 300, "h");
+        vm.roll(commitEnd + 1);
+        _reveal(honest, 300, "h");
+
+        vm.prank(MAKER);
+        vm.expectRevert(IGlasshouseBookV2.NotRouter.selector);
+        book.postTransferIn(MAKER, address(0xE15E), address(0), address(0), 1, 1, 0, ORDER, "", "");
+    }
+
+    function test_Router_IsPinnedAtConstruction() public view {
+        assertEq(book.router(), ROUTER, "router");
     }
 }
 

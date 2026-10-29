@@ -204,7 +204,7 @@ export function handleUnrevealedForfeited(event: UnrevealedForfeited): void {
 
 // ---- 5.1 recordAuctionOpened -----------------------------------------------------
 // Source: open(), src/book/GlasshouseBook.sol:118-150; v2 _open(),
-// GlasshouseBookV2.sol:487-532, which is the same write plus the four v2 fields.
+// GlasshouseBookV2.sol:508-553, which is the same write plus the four v2 fields.
 // The caller supplies the Room: the legacy room is created on first sight, a v2 room
 // must already exist.
 
@@ -254,7 +254,7 @@ export function recordAuctionOpened(
   // commitBlocks is not emitted, only commitEnd (:149). Recovering it as
   // commitEnd - block.number is exact because both are set in the same transaction
   // (:137). revealBlocks likewise, from :138. The same holds for a v2 round opened by
-  // openNext: _open runs in the opener's transaction (GlasshouseBookV2.sol:499).
+  // openNext: _open runs in the opener's transaction (GlasshouseBookV2.sol:520).
   const commitBlocks = commitEnd.minus(event.block.number);
   const revealBlocks = revealEnd.minus(commitEnd);
 
@@ -367,7 +367,7 @@ export function recordAuctionOpened(
 }
 
 // ---- 5.2 recordBidCommitted ------------------------------------------------------
-// Source: commit(), src/book/GlasshouseBook.sol:155-175; GlasshouseBookV2.sol:214-241.
+// Source: commit(), src/book/GlasshouseBook.sol:155-175; GlasshouseBookV2.sol:231-258.
 // The bond moves HERE (:172), not at reveal, so BidCommitted is the event that marks
 // money moving.
 
@@ -447,7 +447,7 @@ export function recordBidCommitted(
 
 // ---- 5.3 recordBidRevealed -------------------------------------------------------
 // Source: reveal(), src/book/GlasshouseBook.sol:181-209; v2 _reveal(),
-// GlasshouseBookV2.sol:599-627, which revealFor shares. The top-2 update below is a
+// GlasshouseBookV2.sol:620-648, which revealFor shares. The top-2 update below is a
 // transliteration of lines 199-206 and must not be "improved". Reveal order within a
 // block is log order, and graph-node delivers events in (block, logIndex) order, so the
 // replay is exact. Who revealed does not enter it: the commitment binds the bidder.
@@ -679,7 +679,7 @@ export function recordAuctionFilled(
 
 // ---- 5.5 recordAuctionSettled ----------------------------------------------------
 // Source: settle(), src/book/GlasshouseBook.sol:262-281; v2 _settle(),
-// GlasshouseBookV2.sol:565-593. The only event carrying the contract's own clearingBps,
+// GlasshouseBookV2.sol:586-614. The only event carrying the contract's own clearingBps,
 // and it is permissionless and may never happen.
 //
 // `checkMakerDefault` is false for the legacy room, whose settle has no makerDefaulted
@@ -829,7 +829,7 @@ export function recordAuctionSettled(
 }
 
 // ---- 5.6 recordBondClaimed -------------------------------------------------------
-// Source: claimBond(), src/book/GlasshouseBook.sol:284-298; GlasshouseBookV2.sol:350-364.
+// Source: claimBond(), src/book/GlasshouseBook.sol:284-298; GlasshouseBookV2.sol:367-381.
 
 export function recordBondClaimed(
   event: ethereum.Event,
@@ -881,7 +881,7 @@ export function recordBondClaimed(
 }
 
 // ---- 5.7 recordForfeitClaimed ----------------------------------------------------
-// Source: claimForfeit(), src/book/GlasshouseBook.sol:306-320; GlasshouseBookV2.sol:372-387.
+// Source: claimForfeit(), src/book/GlasshouseBook.sol:306-320; GlasshouseBookV2.sol:389-404.
 // The v1 event does not name the bidder (:82): `bidderAddress` is null and the bid is
 // joined via settledWinner. The contract charges _bids[k][a.best] (:312), and a.best is
 // what AuctionSettled emitted as winner, so the join is one extra load, never wrong. The
@@ -949,9 +949,10 @@ export function recordForfeitClaimed(
 }
 
 // ---- 5.8 recordUnrevealedForfeited -----------------------------------------------
-// Source: claimUnrevealed(), src/book/GlasshouseBook.sol:329-342; GlasshouseBookV2.sol:396-410.
-// This event names the bidder, so no join is needed. `recipient` is the maker in v1 and
-// in v2 unless the maker defaulted, when the bond goes to the winner (D-v2-3).
+// Source: claimUnrevealed(), src/book/GlasshouseBook.sol:329-342; GlasshouseBookV2.sol:416-430.
+// This event names the bidder, so no join is needed. `recipient` is the maker in v1. In
+// v2 it is the burn address 0x...dEaD, or the winner if the maker defaulted (D-v2-3):
+// v2 never pays the maker, which would make a withheld shill free.
 
 export function recordUnrevealedForfeited(
   event: ethereum.Event,

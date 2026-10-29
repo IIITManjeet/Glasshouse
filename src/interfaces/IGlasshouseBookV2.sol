@@ -7,7 +7,7 @@ import { IGlasshouseBook } from "./IGlasshouseBook.sol";
 ///         passed beside it so a queued entry can carry the hash and the parameters
 ///         as two separate things.
 /// @param router          Whose `postTransferIn` hook the Book trusts, and the Aqua `app`
-///                        the offer check reads under.
+///                        the offer check reads under. Must equal the Book's `router()`.
 /// @param tokenIn         Denomination of every bond and tip on this auction.
 /// @param commitBlocks    Length of the commit phase, from the opening block.
 /// @param revealBlocks    Length of the reveal phase, after the commit phase.
@@ -120,6 +120,8 @@ interface IGlasshouseBookV2 is IGlasshouseBook {
     error BadCiphertext();
     /// @dev Outside the winner's window, no winner, already filled, or unbonded maker.
     error OfferCheckNotOpen();
+    /// @dev `router` is not the Book's pinned {router}.
+    error WrongRouter();
     /// @dev The maker has no unopened queued round.
     error QueueEmpty();
     /// @dev The maker's last queued round has not been settled.
@@ -133,6 +135,7 @@ interface IGlasshouseBookV2 is IGlasshouseBook {
 
     function inviteRoot() external view returns (bytes32);
     function aqua() external view returns (address);
+    function router() external view returns (address);
 
     function key(address maker, bytes32 orderHash) external pure returns (bytes32);
     function commitmentFor(address bidder, uint24 bps, bytes32 salt) external pure returns (bytes32);
@@ -153,7 +156,7 @@ interface IGlasshouseBookV2 is IGlasshouseBook {
 
     function claimBond(address maker, bytes32 orderHash) external;
     function claimForfeit(bytes32 orderHash) external;
-    function claimUnrevealed(bytes32 orderHash, address bidder) external;
+    function claimUnrevealed(address maker, bytes32 orderHash, address bidder) external;
     function claimMakerBond(address maker, bytes32 orderHash) external;
 
     function queueLength(address maker) external view returns (uint256);

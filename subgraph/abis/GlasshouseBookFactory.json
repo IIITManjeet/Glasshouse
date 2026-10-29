@@ -5,6 +5,11 @@
         "internalType": "address",
         "name": "aqua_",
         "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "router_",
+        "type": "address"
       }
     ],
     "stateMutability": "nonpayable",
@@ -124,6 +129,19 @@
       }
     ],
     "name": "roomAt",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "router",
     "outputs": [
       {
         "internalType": "address",

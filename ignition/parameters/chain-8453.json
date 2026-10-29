@@ -1,6 +1,7 @@
 {
     "$global": {
         "aqua": "0x1111113ccf1426a8e30e2bff5e005d929bf6a90a",
+        "router": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
         "weth": "0x4200000000000000000000000000000000000006",
         "owner": "0xeEbf737F92C8F0d9070f35a7D9BAf416923bEcDf",
         "name": "GlasshouseRouter",

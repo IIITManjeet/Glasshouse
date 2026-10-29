@@ -38,7 +38,7 @@ export function roomId(book: Address): Bytes {
 /// Book ++ keccak256(abi.encodePacked(maker, orderHash)), 52 bytes. The key alone is
 /// unique per Book, not per chain: the same shipped order can be auctioned once per room
 /// (v2.md F-v2-3). The last 32 bytes are still the Book's own key() on either version
-/// (src/book/GlasshouseBook.sol:102-104, GlasshouseBookV2.sol:123), so a `cast call
+/// (src/book/GlasshouseBook.sol:102-104, GlasshouseBookV2.sol:138), so a `cast call
 /// key(address,bytes32)` result with the Book address in front is a GraphQL id.
 export function auctionId(book: Address, maker: Address, orderHash: Bytes): Bytes {
   return roomId(book).concat(Bytes.fromByteArray(crypto.keccak256(maker.concat(orderHash))));

@@ -469,7 +469,7 @@ contract LiveFillPreflightTest is Test {
             require(recorded.code.length > 0, "config/deployments.json names a v2 room with no code on Base");
             return (GlasshouseBookV2(recorded), "config/live-fill-v2.json");
         }
-        GlasshouseBookFactory factory = new GlasshouseBookFactory(AQUA);
+        GlasshouseBookFactory factory = new GlasshouseBookFactory(AQUA, ROUTER);
         room = GlasshouseBookV2(factory.create(bytes32(0), "Glasshouse"));
         console.log("   v2 room not deployed yet: proving the run on a room created here, %s", address(room));
     }

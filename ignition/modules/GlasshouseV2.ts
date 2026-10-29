@@ -16,18 +16,21 @@ import { buildModule } from "@nomicfoundation/hardhat-ignition/modules";
  *                           it from one place.
  *
  * The router is NOT deployed or touched. A room's orders name that room's Book inside the
- * program's 0x2e argument, so the live router serves every room (§2, I-10).
+ * program's 0x2e argument, so the live router serves every room (§2, I-10). It is passed
+ * in, though: every Book is pinned to it, so no maker can name a router of its own that
+ * reports fills that never happened.
  *
- * The public room's Book is verified with constructor args (bytes32(0), aqua): the factory
- * passes exactly those (src/book/GlasshouseBookFactory.sol).
+ * The public room's Book is verified with constructor args (bytes32(0), aqua, router): the
+ * factory passes exactly those (src/book/GlasshouseBookFactory.sol).
  *
- * Reads `aqua` from the same parameter files as the v1 module (ignition/parameters/
- * chain-<id>.json, `$global`). A missing parameter fails validation before anything is sent.
+ * Reads `aqua` and `router` from the same parameter files as the v1 module (ignition/
+ * parameters/chain-<id>.json, `$global`). A missing parameter fails validation before anything is sent.
  */
 export default buildModule("GlasshouseV2", (m) => {
   const aqua = m.getParameter("aqua");
+  const router = m.getParameter("router");
 
-  const factory = m.contract("GlasshouseBookFactory", [aqua]);
+  const factory = m.contract("GlasshouseBookFactory", [aqua, router]);
 
   const create = m.call(
     factory,

@@ -224,7 +224,7 @@ entries there are zero-address placeholders.
 npm run build && npm run size
 ```
 
-The log must show `GlasshouseBookV2` (13,705 B), `GlasshouseBookFactory` (14,645 B) and the
+The log must show `GlasshouseBookV2` (13,895 B), `GlasshouseBookFactory` (15,003 B) and the
 **unchanged** `GlasshouseRouter` (21,108 B, 3,468 B headroom). `GlasshouseRouterUntouchedTest`
 pins the router's sources and settings (I-10).
 

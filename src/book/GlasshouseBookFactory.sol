@@ -12,18 +12,21 @@ import { GlasshouseBookV2 } from "./GlasshouseBookV2.sol";
 ///      another, and "invite-only" is a property of a contract rather than of a page.
 ///      `docs/design/v2.md` §5.
 ///
-/// @dev No admin, no setter. `aqua` is immutable because every Book on a chain wants the
-///      same one. The public room is simply `create(bytes32(0), "Glasshouse")`, called
-///      once at deploy: there is no special Book.
+/// @dev No admin, no setter. `aqua` and `router` are immutable because every Book on a
+///      chain wants the same ones. The public room is simply
+///      `create(bytes32(0), "Glasshouse")`, called once at deploy: there is no special Book.
 ///
-/// @dev The router is not involved. A room's orders name that room's Book inside the
-///      program's `0x2e` argument, so one router serves every room (§2).
+/// @dev The router is not deployed here. A room's orders name that room's Book inside the
+///      program's `0x2e` argument, so one router serves every room (§2). Each Book is
+///      pinned to it, so a maker cannot name a router of its own that reports fake fills.
 contract GlasshouseBookFactory {
     /// @notice Longest room name `create` accepts, in bytes.
     uint256 public constant MAX_NAME_LENGTH = 64;
 
     /// @notice The Aqua passed to every Book this factory creates.
     address public immutable aqua;
+    /// @notice The router every Book this factory creates is pinned to.
+    address public immutable router;
 
     address[] private _rooms;
 
@@ -37,8 +40,10 @@ contract GlasshouseBookFactory {
 
     /// @param aqua_ The official Aqua on the target chain. Zero creates Books with no
     ///              maker-bond path, which refuse every bonded `open`.
-    constructor(address aqua_) {
+    /// @param router_ The live router. Every auction on every room must name it.
+    constructor(address aqua_, address router_) {
         aqua = aqua_;
+        router = router_;
     }
 
     /// @notice Deploy a new room.
@@ -52,7 +57,7 @@ contract GlasshouseBookFactory {
     function create(bytes32 inviteRoot, string calldata name) external returns (address book) {
         require(bytes(name).length <= MAX_NAME_LENGTH, NameTooLong(bytes(name).length));
 
-        book = address(new GlasshouseBookV2(inviteRoot, aqua));
+        book = address(new GlasshouseBookV2(inviteRoot, aqua, router));
         _rooms.push(book);
 
         emit RoomCreated(book, msg.sender, inviteRoot, name);

@@ -49,8 +49,8 @@ enum BondStatus {
   RETURNED               # claimBond
   FORFEITED_TO_MAKER     # claimForfeit, winner who did not fill
   UNREVEALED_FORFEITED   # claimUnrevealed, committed and never revealed. The recipient
-                         # is on UnrevealedForfeitedEvent: the winner if the maker
-                         # defaulted (v2), else the maker
+                         # is on UnrevealedForfeitedEvent: v1 the maker; v2 the
+                         # winner if the maker defaulted, else the burn address
 }
 
 # The maker bond (v2 only). Null on Auction when makerBond == 0, which includes every

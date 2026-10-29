@@ -369,6 +369,15 @@ runs all three and reports each).
   forfeited without positive evidence someone else filled, because it cannot tell a no-show from
   a misconfigured hook. A maker-side bond is the fix, and it needs a new deployment (see *Future
   work* (3)).
+- **The deployed v1 Book does not resist a shilling maker.** Reported by KupiaSec (October
+  2026). A maker who commits a ladder of shill bids can reveal only the one just under the honest
+  top, and recovers the bonds of the rest through `claimUnrevealed`, so the winner pays close to
+  its own bid at no cost to the maker. A maker who names a router it controls can also report a
+  fill that never happened and take the winner's bond through `claimForfeit`. The v1 Book has no
+  owner and cannot be patched; both are fixed in v2 (`test/GlasshouseBookV2.t.sol`,
+  `GlasshouseBookV2MakerAttacksTest`), and until v2 is live a bidder on v1 should check that the
+  router in `AuctionOpened` is the live `GlasshouseRouter` and treat the price as trustworthy only
+  when the maker is.
 - **The contracts are unaudited.**
 
 <details>
@@ -388,7 +397,11 @@ regardless of valuation. Glasshouse changes the allocation rule and the surplus 
 difference is the 10,618 → 9,756 in the table.
 
 **Why sealed rather than open.** Shill resistance: an open second-price auction lets the maker
-insert a bid just under the top.
+insert a bid just under the top. Sealing alone does not deliver it, because reveals are optional
+and public: a maker can commit a ladder of shills, watch the honest reveals, and open only the rung
+just under the top. On the deployed v1 Book that ladder is free, since `claimUnrevealed` pays the
+silent rungs' bonds back to the maker. v2 burns them instead, so each withheld shill costs the
+maker one bond, and the resistance is only as strong as that bond is large.
 
 **Why not an AVS / restaking?** Because there is nothing here to secure. An off-chain auction
 committed by a signed operator quorum is an *unverifiable assertion*, and assertions need economic

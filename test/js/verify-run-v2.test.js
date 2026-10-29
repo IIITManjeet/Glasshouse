@@ -247,6 +247,27 @@ test("MAKER_BOND: an unrevealed bond paid to a defaulting maker fails (D-v2-3)",
   assert.match(r.detail, /should go to the winner/);
 });
 
+test("MAKER_BOND: an unrevealed bond is burned on an honest round, and paid to the maker fails", () => {
+  const BURN = "0x000000000000000000000000000000000000dead";
+  const burned = checkMakerBond(rebuild([
+    ...contestedRound(ROOM_A, H1),
+    commit(ROOM_A, H1, C, 2n, 103),
+    settle(ROOM_A, H1, A, 250, 176),
+    unrevealed(ROOM_A, H1, C, BURN, 178),
+  ]));
+  assert.equal(burned.ok, true, burned.detail);
+  assert.match(burned.detail, /each burned/);
+
+  const toMaker = checkMakerBond(rebuild([
+    ...contestedRound(ROOM_A, H1),
+    commit(ROOM_A, H1, C, 2n, 103),
+    settle(ROOM_A, H1, A, 250, 176),
+    unrevealed(ROOM_A, H1, C, MAKER, 178),
+  ]));
+  assert.equal(toMaker.ok, false);
+  assert.match(toMaker.detail, /should go to the burn address/);
+});
+
 test("MAKER_BOND: a slash with no default, or a return despite one, fails", () => {
   const slashedHonest = [
     ...contestedRound(ROOM_A, H1),

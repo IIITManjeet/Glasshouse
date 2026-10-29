@@ -10,6 +10,11 @@
         "internalType": "address",
         "name": "aqua_",
         "type": "address"
+      },
+      {
+        "internalType": "address",
+        "name": "router_",
+        "type": "address"
       }
     ],
     "stateMutability": "nonpayable",
@@ -171,6 +176,11 @@
   {
     "inputs": [],
     "name": "WindowNotElapsed",
+    "type": "error"
+  },
+  {
+    "inputs": [],
+    "name": "WrongRouter",
     "type": "error"
   },
   {
@@ -674,6 +684,19 @@
   },
   {
     "inputs": [],
+    "name": "BURN",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
+    "type": "function"
+  },
+  {
+    "inputs": [],
     "name": "TLOCK_CIPHERTEXT_LEN",
     "outputs": [
       {
@@ -959,6 +982,11 @@
   },
   {
     "inputs": [
+      {
+        "internalType": "address",
+        "name": "maker",
+        "type": "address"
+      },
       {
         "internalType": "bytes32",
         "name": "orderHash",
@@ -1766,6 +1794,19 @@
     "name": "revealFor",
     "outputs": [],
     "stateMutability": "nonpayable",
+    "type": "function"
+  },
+  {
+    "inputs": [],
+    "name": "router",
+    "outputs": [
+      {
+        "internalType": "address",
+        "name": "",
+        "type": "address"
+      }
+    ],
+    "stateMutability": "view",
     "type": "function"
   },
   {

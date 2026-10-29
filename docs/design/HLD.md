@@ -641,6 +641,15 @@ Note what this does *not* claim. Bids are hidden only until reveal, and only fro
 who cannot compute the preimage. This is a commitment scheme, not encryption, and it does
 not survive a bidder who reveals to a colluder off-chain.
 
+**Correction (October 2026, KupiaSec).** Sealing alone does not stop the shill. Reveals are
+optional and public, so a maker can commit a ladder of shills from several addresses, wait
+for the honest reveals, and open only the rung just under the top. The rest stay silent,
+and in v1 `claimUnrevealed` pays their bonds to the maker, so the ladder is free and the
+winner pays close to its own bid. The deployed v1 Book cannot be changed. v2 burns
+unrevealed bonds (or pays them to the winner when the maker defaulted, D-v2-3), so every
+withheld shill costs the maker one bond: shill resistance is priced by the bond, not given
+by the seal (DECISIONS.md D-v2-14).
+
 ### 10.3 The exclusive window
 
 **Alternative:** let non-winners fall through to the base price at any time. This was the

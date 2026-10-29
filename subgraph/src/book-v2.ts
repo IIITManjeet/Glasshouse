@@ -12,7 +12,7 @@
 //     at settle (makerDefaultMatchesEvidence);
 //   - the queue: RoundsEnqueued, QueuedRoundWithdrawn and QueuedRoundOpened, which sets
 //     openedBy/openTip on the auction the AuctionOpened just before it in the same
-//     transaction created (GlasshouseBookV2.sol:548-550);
+//     transaction created (GlasshouseBookV2.sol:569-571);
 //   - revealFor: BidRevealed.revealedBy, which may be anyone;
 //   - the timelock ciphertext on BidCommitted, indexed verbatim.
 //
@@ -70,8 +70,8 @@ import {
 
 // ---- the eight shared events -------------------------------------------------------
 
-// Source: open() / openNext(), GlasshouseBookV2.sol:143-148, :534-553; the write is
-// _open(), :487-532.
+// Source: open() / openNext(), GlasshouseBookV2.sol:158-163, :555-574; the write is
+// _open(), :508-553.
 export function handleAuctionOpened(event: AuctionOpened): void {
   const protocol = getOrCreateProtocol(event.block);
   const room = loadRoom(event.address);
@@ -100,8 +100,8 @@ export function handleAuctionOpened(event: AuctionOpened): void {
   );
 }
 
-// Source: commit(), GlasshouseBookV2.sol:214-241. The ciphertext is empty exactly when
-// the auction's tlockRound is 0 (:222); an empty one is stored as null, not as 0x.
+// Source: commit(), GlasshouseBookV2.sol:231-258. The ciphertext is empty exactly when
+// the auction's tlockRound is 0 (:239); an empty one is stored as null, not as 0x.
 export function handleBidCommitted(event: BidCommitted): void {
   let ciphertext: Bytes | null = null;
   if (event.params.ciphertext.length > 0) {
@@ -117,8 +117,8 @@ export function handleBidCommitted(event: BidCommitted): void {
   );
 }
 
-// Source: reveal() and revealFor(), GlasshouseBookV2.sol:244-254; both emit from
-// _reveal(), :626, with msg.sender as revealedBy.
+// Source: reveal() and revealFor(), GlasshouseBookV2.sol:261-271; both emit from
+// _reveal(), :647, with msg.sender as revealedBy.
 export function handleBidRevealed(event: BidRevealed): void {
   recordBidRevealed(
     event,
@@ -188,8 +188,8 @@ export function handleUnrevealedForfeited(event: UnrevealedForfeited): void {
 
 // ---- the maker bond ----------------------------------------------------------------
 
-// Source: checkOffer(), GlasshouseBookV2.sol:319-334. Emitted at most once per auction:
-// the flag is sticky and a second failing check emits nothing (:316-317).
+// Source: checkOffer(), GlasshouseBookV2.sol:336-351. Emitted at most once per auction:
+// the flag is sticky and a second failing check emits nothing (:333-334).
 export function handleMakerDefaulted(event: MakerDefaulted): void {
   const protocol = getOrCreateProtocol(event.block);
 
@@ -238,8 +238,8 @@ export function handleMakerDefaulted(event: MakerDefaulted): void {
   snapshot.save();
 }
 
-// Source: claimMakerBond(), GlasshouseBookV2.sol:416-430. Callable only by `to`, which
-// is the winner when slashed and the maker otherwise (:421-423).
+// Source: claimMakerBond(), GlasshouseBookV2.sol:436-450. Callable only by `to`, which
+// is the winner when slashed and the maker otherwise (:441-443).
 export function handleMakerBondClaimed(event: MakerBondClaimed): void {
   const protocol = getOrCreateProtocol(event.block);
 
@@ -274,7 +274,7 @@ export function handleMakerBondClaimed(event: MakerBondClaimed): void {
 
 // ---- the queue ---------------------------------------------------------------------
 
-// Source: enqueue(), GlasshouseBookV2.sol:155-170. Entries are appended at
+// Source: enqueue(), GlasshouseBookV2.sol:170-185. Entries are appended at
 // [fromIndex, fromIndex + count). The event carries neither order hashes nor tips; see
 // QueuedRound in schema.graphql for why they are not fetched with an eth_call.
 export function handleRoundsEnqueued(event: RoundsEnqueued): void {
@@ -295,7 +295,7 @@ export function handleRoundsEnqueued(event: RoundsEnqueued): void {
   const queue = getOrCreateMakerQueue(event.address, maker);
   const from = event.params.fromIndex.toI32();
   const count = event.params.count.toI32();
-  // fromIndex is q.length before the push (:159), so it must equal what we have seen.
+  // fromIndex is q.length before the push (:174), so it must equal what we have seen.
   if (from != queue.enqueuedCount) {
     log.critical("RoundsEnqueued at index {} but {} entries were indexed for maker {}", [
       from.toString(),
@@ -334,8 +334,8 @@ export function handleRoundsEnqueued(event: RoundsEnqueued): void {
   snapshot.save();
 }
 
-// Source: withdrawQueued(), GlasshouseBookV2.sol:175-186. Maker only; requires an
-// entry that is neither opened nor withdrawn (:177).
+// Source: withdrawQueued(), GlasshouseBookV2.sol:190-201. Maker only; requires an
+// entry that is neither opened nor withdrawn (:192).
 export function handleQueuedRoundWithdrawn(event: QueuedRoundWithdrawn): void {
   const protocol = getOrCreateProtocol(event.block);
 
@@ -377,13 +377,13 @@ export function handleQueuedRoundWithdrawn(event: QueuedRoundWithdrawn): void {
   snapshot.save();
 }
 
-// Source: _openNext(), GlasshouseBookV2.sol:534-553. Emitted right after the
+// Source: _openNext(), GlasshouseBookV2.sol:555-574. Emitted right after the
 // AuctionOpened that _open wrote, in the same transaction, so the auction exists.
 //
 // The event does not carry the queue index. It is recovered by replaying _nextQueued
-// (:558-563): the first entry at or after the stored head that is still QUEUED, i.e.
+// (:579-584): the first entry at or after the stored head that is still QUEUED, i.e.
 // neither opened nor withdrawn. The contract then sets the head to that index + 1
-// (:546), and so does this.
+// (:567), and so does this.
 export function handleQueuedRoundOpened(event: QueuedRoundOpened): void {
   const protocol = getOrCreateProtocol(event.block);
 
@@ -434,7 +434,7 @@ export function handleQueuedRoundOpened(event: QueuedRoundOpened): void {
   queue.lastOpened = auction.id;
   queue.save();
 
-  // As the contract stores it: 1-based, 0 meaning "opened directly" (:548).
+  // As the contract stores it: 1-based, 0 meaning "opened directly" (:569).
   auction.queueIndex = BigInt.fromI32(index + 1);
   auction.openedBy = event.params.opener;
   auction.openTip = event.params.tip;

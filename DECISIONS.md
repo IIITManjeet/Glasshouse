@@ -244,6 +244,15 @@ decided 27 Sep, also follow the recommendations:
   bidder self-reveals as in v1. The keeper opens queued rounds at `notBefore`. The ABI
   stays frozen. What that leaves: a third-party client that skips the check leaks its
   own users' bids, and a late round loses anyone-can-reveal.
+- **D-v2-14** (29 Oct, KupiaSec report) The maker never collects a bond from a bidder
+  who did not reveal. `claimUnrevealed` burns the bond to `0x…dEaD` (or pays the winner
+  when the maker defaulted, D-v2-3) and is permissionless, taking the maker as an
+  argument. Paid to the maker, a ladder of withheld shills was free and the second price
+  could be set by the maker. Each Book is also pinned to one router at construction, and
+  `open` refuses any other (`WrongRouter`): a router of the maker's choosing could call
+  `postTransferIn` with a fake taker and force the winner's forfeit. This changes the
+  frozen v2 ABI (D-v2-13), which is acceptable because v2 is not deployed. The deployed
+  v1 Book keeps both issues and is disclosed in the README.
 
 **Why:** [ ]
 

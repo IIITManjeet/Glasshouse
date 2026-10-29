@@ -10,6 +10,17 @@ each one is in [`run.md`](./docs/archive/run.md).
 
 ## [Unreleased]
 
+### Security
+- v2 Book: unrevealed bonds are burned instead of paid to the maker, and `claimUnrevealed`
+  is now `claimUnrevealed(maker, orderHash, bidder)`, callable by anyone. A maker could
+  otherwise commit a ladder of shills, reveal only the one under the honest top, and take
+  the rest back for free (reported by KupiaSec).
+- v2 Book and factory: each Book is pinned to one router at construction, and `open`
+  rejects any other with `WrongRouter`. A maker-chosen router could report a fake fill and
+  take the winner's bond.
+- README and HLD §10.2 no longer claim that sealing alone resists shilling, and disclose
+  that the deployed v1 Book has both issues.
+
 ### Changed
 - `web/lib/bid.js` and `web/lib/chain.js` are now `bid.ts` and `chain.ts`. No behaviour
   change: same exports, same RPC calls, same sentences. The components that imported them

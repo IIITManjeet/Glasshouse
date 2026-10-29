@@ -1201,8 +1201,9 @@ async function runKeeperV2() {
         if (await trySend(v.address, ROOM, call("claimBond", [maker, r.orderHash]), V2_GAS.claim, `visitor ${v.name} claimBond`)) console.log(`      claimBond: visitor ${v.name} (${formatEther(BigInt(a.bond))} WETH)`);
       }
     }
-    // Silence still forfeits (v1's rule). To the maker, or to the winner if the maker
-    // defaulted (D-v2-3); only the maker can call it either way.
+    // Silence still forfeits (v1's rule), but the bond is burned rather than paid to the
+    // maker, or paid to the winner if the maker defaulted (D-v2-3). Anyone may call it;
+    // the keeper sends it from the maker only because that account already has gas.
     if (BigInt(a.bond) > 0n) {
       const logs = parseEventLogs({
         abi: book2Abi, eventName: "BidCommitted",
@@ -1211,8 +1212,8 @@ async function runKeeperV2() {
       for (const l of logs) {
         const b = await bidOf(r.orderHash, l.args.bidder);
         if (b.revealed || b.bondClaimed) continue;
-        if (await trySend(maker, ROOM, call("claimUnrevealed", [r.orderHash, l.args.bidder]), V2_GAS.claim, "claimUnrevealed")) {
-          console.log(`      claimUnrevealed: ${l.args.bidder} never revealed; bond to ${a.makerDefaulted ? "the winner (maker defaulted)" : "the maker"}`);
+        if (await trySend(maker, ROOM, call("claimUnrevealed", [maker, r.orderHash, l.args.bidder]), V2_GAS.claim, "claimUnrevealed")) {
+          console.log(`      claimUnrevealed: ${l.args.bidder} never revealed; bond ${a.makerDefaulted ? "to the winner (maker defaulted)" : "burned"}`);
         }
       }
     }

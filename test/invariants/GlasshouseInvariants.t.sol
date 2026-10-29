@@ -73,8 +73,8 @@ abstract contract GlasshouseInvariantsBase is Test, CoreInvariants {
         maker = vm.addr(MAKER_PK);
         rival = vm.addr(0x2222);
 
-        book = _deployBook();
         swapVM = new GlasshouseTestRouter(address(0), address(0), address(this), "SwapVM", "1.0.0");
+        book = _deployBook();
 
         tokenA = new TokenMock("Token I", "TKI");
         tokenB = new TokenMock("Token J", "TKJ");
@@ -340,7 +340,7 @@ contract GlasshouseInvariantsV2 is GlasshouseInvariantsBase {
     bytes32[] internal noProof;
 
     function _deployBook() internal override returns (address) {
-        return address(new GlasshouseBookV2(bytes32(0), address(0)));
+        return address(new GlasshouseBookV2(bytes32(0), address(0), address(swapVM)));
     }
 
     function _openAuction(bytes32 orderHash) internal override returns (uint40, uint40) {

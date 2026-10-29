@@ -141,6 +141,41 @@ async function checkFactoryAqua(aquaParam) {
   }
 }
 
+// --- v2: the factory's router argument ---------------------------------------------
+
+// `router()` on GlasshouseBookFactory: `cast sig "router()"`. Every Book is pinned to it,
+// so a wrong one makes every room unusable, and it cannot be changed after deploy.
+const ROUTER_SELECTOR = "0xf887ea40";
+
+async function checkFactoryRouter(routerParam) {
+  if (!routerParam || isZero(routerParam)) {
+    fail("v2: the factory's router argument is missing or zero, so no room could ever open");
+    return;
+  }
+  if (await hasCode(routerParam)) pass(`v2: the factory's router argument ${routerParam} has code`);
+  else fail(`v2: the factory's router argument ${routerParam} has NO CODE on ${chain.name}. The factory is immutable; do not deploy it.`);
+
+  let deployments = null;
+  try {
+    deployments = JSON.parse(await readFile("config/deployments.json", "utf8"));
+  } catch {
+    return; // already warned by checkFactoryAqua
+  }
+  const entry = Object.values(deployments).find((d) => d && d.chainId === Number(chainId));
+  if (entry?.v2?.router) {
+    if (routerParam.toLowerCase() === entry.v2.router.toLowerCase()) pass("v2: router argument matches config/deployments.json");
+    else fail(`v2: router argument ${routerParam} differs from config/deployments.json (${entry.v2.router})`);
+  }
+
+  const factory = process.env.V2_FACTORY || entry?.v2?.factory;
+  if (factory && !isZero(factory) && (await hasCode(factory))) {
+    const word = await rpcCall("eth_call", [{ to: factory, data: ROUTER_SELECTOR }, "latest"]);
+    const onChain = `0x${word.slice(-40)}`;
+    if (onChain.toLowerCase() !== routerParam.toLowerCase()) fail(`v2: the deployed factory's router() ${onChain} differs from the parameter ${routerParam}`);
+    else pass(`v2: deployed factory ${factory} reads router() ${onChain}`);
+  }
+}
+
 // --- run ---------------------------------------------------------------------------
 
 console.log(`\npreflight: ${chain.name} (chain ${chainId})\n`);
@@ -178,6 +213,7 @@ if (chain.needsAqua) {
 }
 
 await checkFactoryAqua(params.aqua);
+if (chain.needsAqua) await checkFactoryRouter(params.router);
 
 for (const name of ["GlasshouseRouter", "GlasshouseBookFactory", "GlasshouseBookV2"]) {
   const size = await artifactSize(name);
