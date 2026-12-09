@@ -81,6 +81,21 @@ const GROUPS = [
     ],
   },
   {
+    id: "v2",
+    title: "v2: rooms, the timelock, the maker bond",
+    questions: [
+      ["v2-status", "Is v2 live?"],
+      ["tlock", "What does it mean that a bid is sealed to a timelock?"],
+      ["tlock-trust", "Who could read a sealed bid early, and what happens if drand stalls?"],
+      ["tlock-onchain", "Why does the contract not check the drand signature itself?"],
+      ["maker-bond", "What is the maker bond, and when does the maker lose it?"],
+      ["offer-check", "Who checks the offer, and why only in the winner’s window?"],
+      ["offer-check-limit", "What can the offer check not catch?"],
+      ["rooms", "What is a room?"],
+      ["rooms-invite", "How do invite-only rooms work, and what is not on chain?"],
+    ],
+  },
+  {
     id: "why-built-this-way",
     title: "Why it is built this way",
     questions: [
@@ -526,6 +541,150 @@ cast logs --address ${BOOK} --from-block <opened> --to-block <exclusiveEnd> --rp
             generic indexing schema is not claimed either — it wants non-null dollar
             value-locked and revenue fields that an auction book does not have and that we
             would have to fabricate.
+          </P>
+        </Q>
+      </section>
+
+      {/* ============================================================== 3b =============== */}
+      <section id="v2" className="mt-12 scroll-mt-8">
+        <h2 className="border-b border-rule pb-2 font-display text-xl font-semibold text-ink">
+          v2: rooms, the timelock, the maker bond
+        </h2>
+
+        {/* Lifted: DEPLOY.md v2 "The approval gate (D-v2-11)" and config/deployments.json. */}
+        <Q id="v2-status">
+          <P>
+            Not on Base yet. v2 is a new Book and a factory that makes one Book per room; the v1
+            Book the live board runs on has no upgrade path, so v2 is a second deployment beside
+            it, not a change to it. It has been rehearsed end to end on a fork of Base, and it goes
+            to mainnet only once that rehearsal has been read and approved (DECISIONS.md D-v2-11).
+            Until then <a href="/rooms" className={linkClass}>/rooms</a> says so, and everything
+            below describes what the v2 contracts do, not what is running.
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §3.4 and §4.8. */}
+        <Q id="tlock">
+          <P>
+            When you bid in a v2 round, your bid is encrypted to a future round of drand, a public
+            randomness beacon run by the League of Entropy, chosen so the beacon arrives shortly
+            after bidding closes. The ciphertext goes on chain with your commitment. Once that
+            beacon is published, anyone can decrypt every bid and open it on the Book with{" "}
+            <code className="font-mono">revealFor</code>; the contract checks the opened bid against
+            your own commitment, so whoever opens it cannot change it.
+          </P>
+          <P>
+            So you do not have to come back to reveal. And the order bids are opened in does not
+            matter: the result is the same whoever is fastest. You can still open your own bid
+            yourself; this browser keeps the secret either way. If a round opened so late that its
+            beacon would be public before bidding closes, the page refuses to seal to it, puts
+            random bytes on chain instead, and tells you that only you can reveal that bid.
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §4.2, and config/drand.json threshold.status. */}
+        <Q id="tlock-trust">
+          <P>
+            The beacon is a threshold signature. drand&rsquo;s own figure at quicknet&rsquo;s launch
+            was a threshold of 12 out of 22 nodes; that is documented, not live-verified, because
+            no public endpoint serves the current group file. If that many operators colluded they
+            could decrypt every sealed bid before bidding closed, which turns the round back into
+            open bidding. Nobody&rsquo;s funds move because of it.
+          </P>
+          <P>
+            If the network stalls or withholds, nobody can decrypt in the reveal window and every
+            bidder has to reveal their own bid, as in v1. That is why the secret is still saved
+            before the wallet opens and the reveal button stays: anyone can open your bid for you;
+            only you can guarantee it.
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §4.6, D-v2-8. */}
+        <Q id="tlock-onchain">
+          <P>
+            It could. The BLS12-381 precompiles are live on Base, and a pairing check costs about
+            100,000 gas per proof. It would change nothing the contract decides. A wrong plaintext
+            is already caught by the commitment check, so an off-chain decryptor cannot lie; and
+            whether nobody revealed because drand withheld or because a ciphertext was garbage,
+            bidders self-reveal or forfeit either way. So it is left out, on purpose (D-v2-8).
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §3.1, "Disposition at settle" and "Sizing". */}
+        <Q id="maker-bond">
+          <P>
+            In v1 bidders escrow a bond and the maker escrows nothing, so a maker could sell an
+            exclusive window on an order that was never there. In v2 a maker can put up a bond at
+            open, in the same token as the bidders&rsquo; bonds, together with the offer it
+            promises: which token, and how much of it. A bonded round can only open if the order is
+            already shipped to Aqua with at least that depth.
+          </P>
+          <P>
+            The bond goes to the winner only on positive evidence: the offer was checked during the
+            winner&rsquo;s exclusive window and found missing. Then any unrevealed bidder bonds go
+            to the winner too, because a maker must not profit from a round it broke. Otherwise the
+            bond goes back to the maker. A round opened from this site has no shipped order behind
+            it, so it carries no maker bond, and the receipt says &ldquo;unbonded maker&rdquo;
+            rather than nothing. The house sizes its bond at about three rounds of a bidder&rsquo;s
+            gas on Base, measured, not a rule the contract enforces.
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §3.1, "Why in the window and nowhere else" and "Why sticky". */}
+        <Q id="offer-check">
+          <P>
+            Anyone, with one call, <code className="font-mono">checkOffer</code>. It reads four
+            things from chain: the order is shipped to Aqua, its declared balance covers the
+            promise, the maker&rsquo;s wallet holds it, and Aqua is approved to take it. Fail any
+            one and the maker is flagged, for good.
+          </P>
+          <P>
+            Only in the winner&rsquo;s window, because that is the one time the maker has no
+            excuse. Before it, nobody can fill yet and the maker may still be arranging inventory.
+            After it, the maker may legitimately take the order down. Inside it only the winner can
+            fill, so an unfillable offer means exactly one thing: the maker sold exclusivity on
+            something that was not there. Once flagged it stays flagged, so a maker who restores
+            the offer after being caught cannot win the race back.
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §3.1, "What the check cannot catch". */}
+        <Q id="offer-check-limit">
+          <P>
+            A maker who takes the order down in the last block of the window, after the last check
+            in it. Base has no public mempool, so the winner cannot see it coming; the
+            winner&rsquo;s own fill attempt is the natural last check. A smart-account winner can
+            check and fill in one transaction; an ordinary wallet cannot. It is a residual, stated
+            here rather than hidden.
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §5. */}
+        <Q id="rooms">
+          <P>
+            A room is its own Book, made by the factory with one call: its own rounds, its own
+            escrow, and optionally its own invite list. A bug or a dispute in one room cannot reach
+            another&rsquo;s funds, because they are different contracts. The factory and every
+            Book have no owner and no admin: nobody, including whoever created the room, can change
+            its rules or move what it holds. The public room the house keeper runs is simply the
+            first room, created at deploy.
+          </P>
+        </Q>
+
+        {/* Lifted: docs/design/v2.md §3.3 and §7 /rooms/new. */}
+        <Q id="rooms-invite">
+          <P>
+            The creator pastes a list of addresses; the page builds a Merkle tree from it, the way
+            OpenZeppelin&rsquo;s tools do, and creates the room with only the root. Members open
+            rounds and bid; revealing, settling and every claim stay open to anyone, so a room can
+            never get stuck. Each member gets their own link carrying their proof, and the Book
+            checks the proof against the address that sends the transaction, so a forwarded link is
+            useless to anyone else.
+          </P>
+          <P>
+            The list itself is not on chain. Whoever holds it can make invites; whoever loses it
+            cannot add a proof for anyone. The create page keeps a copy in that browser and offers
+            it as a file. The root is immutable: a different list is a new room.
           </P>
         </Q>
       </section>
