@@ -136,6 +136,65 @@ function assertRound(round: number): void {
   }
 }
 
+// --- is the auction's round still a secret at commitEnd? (D-v2-13) ----------------------
+
+/** Base's block time. The OP Stack fixes `l2_block_time`, so block number to timestamp is
+ *  exact (docs/design/v2.md §4.3). config/auction.json `basis.blockSeconds` says the same. */
+export const BASE_BLOCK_SECONDS = 2;
+
+/** Any block the caller has seen: its number and its timestamp (seconds). */
+export type BlockRef = { number: number | bigint; timestamp: number | bigint };
+
+export type TlockStaleness = {
+  /** True when the round is published at or before `commitEnd`'s timestamp: a ciphertext
+   *  sealed to it is readable while bids are still being taken. Do not seal; send random
+   *  bytes and self-reveal. */
+  stale: boolean;
+  /** `timeOfRound(tlockRound)`. */
+  publishedAt: number;
+  /** The timestamp block `commitEnd` has or will have. */
+  commitEndAt: number;
+  /** `publishedAt - commitEndAt`, seconds. Positive is how long the bid stays sealed after
+   *  the last block that accepts a commit; zero or less is stale. */
+  margin: number;
+};
+
+/**
+ * D-v2-13: may a bid on this auction be sealed to its `tlockRound`?
+ *
+ * A queued round fixes `tlockRound` at `enqueue`, from when the maker expected it to open.
+ * If it opened late, that drand round can be public before the commit phase ends, and every
+ * ciphertext sealed to it is readable as it lands. So before encrypting, a client compares
+ * the round's publication time with the timestamp of block `commitEnd`, computed as §4.3
+ * does: from any block `ref` the caller has seen, `ref.timestamp + blockSeconds *
+ * (commitEnd - ref.number)`, which is exact on Base because every 2 s slot has a block.
+ * Published at or before that timestamp means stale: send 160 random bytes instead (so
+ * `commit`'s length check passes), keep the salt, and reveal the bid yourself.
+ *
+ * Pure: no clock and no network, so the keeper, the site and the tests all get the same
+ * answer for the same inputs. `tlockRound` must be non-zero (zero means the auction has no
+ * timelock and there is nothing to seal).
+ */
+export function tlockStaleness(
+  tlockRound: number | bigint,
+  commitEnd: number | bigint,
+  ref: BlockRef,
+  blockSeconds: number = BASE_BLOCK_SECONDS,
+): TlockStaleness {
+  const round = Number(tlockRound);
+  const end = Number(commitEnd);
+  const refNumber = Number(ref.number);
+  const refTs = Number(ref.timestamp);
+  for (const [what, v] of [["commitEnd", end], ["ref.number", refNumber], ["ref.timestamp", refTs], ["blockSeconds", blockSeconds]] as const) {
+    if (!Number.isSafeInteger(v) || v < 0) fail("bad-input", `${what} must be a whole non-negative number, not ${v}.`);
+  }
+  if (blockSeconds === 0) fail("bad-input", "blockSeconds must be positive.");
+  const publishedAt = timeOfRound(round);
+  const commitEndAt = refTs + blockSeconds * (end - refNumber);
+  const margin = publishedAt - commitEndAt;
+  return { stale: margin <= 0, publishedAt, commitEndAt, margin };
+}
+
 // --- bytes ---------------------------------------------------------------------------
 
 /** What a byte string can arrive as: bytes, or hex with or without 0x (event data, JSON). */

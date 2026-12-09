@@ -7,6 +7,8 @@ import {
 } from "viem";
 import { base } from "viem/chains";
 
+import { TlockError, fetchSignature, timeOfRound } from "../../web/lib/tlock.ts";
+
 /**
  * Shared Base connectivity for the operational scripts.
  *
@@ -171,4 +173,55 @@ export function waitForBlock(client: PublicClient, target: bigint, what: string)
       },
     });
   });
+}
+/**
+ * Wait for drand round `round` and return its signature, verified against the pinned
+ * quicknet key (web/lib/tlock.ts `fetchSignature` checks every mirror's answer).
+ *
+ * The other half of waitForBlock: the Book keys phases on blocks, the timelock on wall
+ * time, and the keeper's reveal step needs both. It sleeps until the round's publication
+ * time, then asks the mirrors once a `pollMs` until one answers; drand returns 425 for a
+ * round that is not out yet, so the first ask or two often fail and that is normal.
+ *
+ * It gives up at `deadline` (unix milliseconds) and throws the last `TlockError`
+ * ("unavailable"). The caller picks the deadline from the reveal window: a beacon that
+ * arrives after the window closes is no use, and the house must self-reveal in time.
+ * Everything that touches the outside world is injectable, so the test runs offline.
+ */
+export async function waitForDrandRound(
+  round: number,
+  {
+    deadline = Date.now() + 5 * 60_000,
+    pollMs = 1500,
+    fetchSignature: fetchSig = fetchSignature,
+    now = Date.now,
+    sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms)),
+    log = (s: string) => console.log(s),
+  }: {
+    deadline?: number;
+    pollMs?: number;
+    fetchSignature?: (round: number) => Promise<Uint8Array>;
+    now?: () => number;
+    sleep?: (ms: number) => Promise<void>;
+    log?: (s: string) => void;
+  } = {},
+): Promise<Uint8Array> {
+  const publishedAt = timeOfRound(round) * 1000;
+  const early = publishedAt - now();
+  if (early > 0) {
+    log(`  waiting for drand round ${round}: published in about ${Math.ceil(early / 1000)}s`);
+    await sleep(Math.min(early, Math.max(0, deadline - now())));
+  }
+  let last: unknown = null;
+  for (;;) {
+    try {
+      return await fetchSig(round);
+    } catch (e) {
+      last = e;
+    }
+    if (now() + pollMs > deadline) break;
+    await sleep(pollMs);
+  }
+  if (last instanceof TlockError) throw last;
+  throw new TlockError("unavailable", `drand round ${round} was not available before the deadline.`, { round, cause: last });
 }

@@ -227,9 +227,32 @@ including a real fill through the official Aqua.
 - **D-v2-8** No on-chain drand signature check. The option goes in the FAQ.
 - **D-v2-9** The v1 Book is indexed as the legacy room in the v2 subgraph.
 
-D-v2-10 (TypeScript migration first) was already done, merged in `d6d0155`. D-v2-11 (when
-to deploy to mainnet) and D-v2-12 (default batch size, bond and tip) stay open until
-Phase 2.
+D-v2-10 (TypeScript migration first) was already done, merged in `d6d0155`. The last two,
+decided 27 Sep, also follow the recommendations:
+
+- **D-v2-11** The v2 Book and factory go to Base mainnet only after the fork rehearsal log
+  has been read, and only on explicit instruction.
+- **D-v2-12** `K = 12`. The public room's maker bond is sized to about three rounds of a
+  bidder's gas at Base prices. `tip = 0` while the house keeper runs, and a small tip once
+  it is meant to run unattended. The figures go into `config/auction.json` with their
+  basis.
+- **D-v2-13** (8 Oct, raised by the Phase 2 fork rehearsal) A queued round's drand round
+  is fixed at `enqueue`, so a round opened late can have its drand round published
+  while commits are still open, and every sealed bid would be readable as it lands. Fixed
+  in the clients, not the contract. The site and the keeper refuse to seal to a drand
+  round published at or before `commitEnd`; they send random bytes instead, and the
+  bidder self-reveals as in v1. The keeper opens queued rounds at `notBefore`. The ABI
+  stays frozen. What that leaves: a third-party client that skips the check leaks its
+  own users' bids, and a late round loses anyone-can-reveal.
+- **D-v2-14** (29 Oct, KupiaSec report) The maker never collects a bond from a bidder
+  who did not reveal. `claimUnrevealed` burns the bond to `0x…dEaD` (or pays the winner
+  when the maker defaulted, D-v2-3) and is permissionless, taking the maker as an
+  argument. Paid to the maker, a ladder of withheld shills was free and the second price
+  could be set by the maker. Each Book is also pinned to one router at construction, and
+  `open` refuses any other (`WrongRouter`): a router of the maker's choosing could call
+  `postTransferIn` with a fake taker and force the winner's forfeit. This changes the
+  frozen v2 ABI (D-v2-13), which is acceptable because v2 is not deployed. The deployed
+  v1 Book keeps both issues and is disclosed in the README.
 
 **Why:** [ ]
 

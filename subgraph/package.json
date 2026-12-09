@@ -1,9 +1,9 @@
 {
   "name": "glasshouse-subgraph",
-  "version": "0.5.0",
+  "version": "2.0.0",
   "private": true,
   "license": "MIT",
-  "description": "Subgraph for GlasshouseBook on Base: sealed second-price auctions for the right to fill a SwapVM order.",
+  "description": "Subgraph for Glasshouse on Base: every room from GlasshouseBookFactory, plus the v1 GlasshouseBook as the legacy room. Sealed second-price auctions for the right to fill a SwapVM order.",
   "scripts": {
     "codegen": "graph codegen",
     "build": "graph build",

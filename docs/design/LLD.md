@@ -1,4 +1,8 @@
-**Version 0.5.0 - trimmed 2026-09-07.**
+**Version 0.5.0 - trimmed 2026-09-07.** Describes the v1 Book deployed on Base. The v2
+Book, factory and queue (built, rehearsed on a fork, not deployed) are specified in
+[`v2.md`](./v2.md) §3 and §5, with what implementation changed in its "Implementation
+notes" sections; that document is v2's low-level design, and this one is not re-versioned
+until v2 replaces v1 on Base.
 
 > Sections that restated the source line by line have been removed - the per-function
 > reference, the branch walkthrough, the builder, and the test map. What is kept is what a

@@ -95,7 +95,7 @@ contract BookV2Handler is Test {
 
     constructor() {
         aqua = new MockAqua();
-        book = new GlasshouseBookV2(bytes32(0), address(aqua));
+        book = new GlasshouseBookV2(bytes32(0), address(aqua), ROUTER);
         token = new InvToken("BOND");
         offer = new InvToken("OFFER");
         for (uint256 i; i < makers.length; i++) {
@@ -530,13 +530,17 @@ contract BookV2Handler is Test {
         if (!ok) return;
         address bidder = bidders[bidderSeed % bidders.length];
         GlasshouseBookV2.Auction memory a = book.auctions(maker, orderHash);
-        address expected = a.makerDefaulted ? a.best : maker;
+        // Burned unless the maker defaulted; never the maker's. Called by a stranger,
+        // since anyone may.
+        address expected = a.makerDefaulted ? a.best : book.BURN();
         uint256 beforeBal = token.balanceOf(expected);
-        vm.prank(maker);
-        try book.claimUnrevealed(orderHash, bidder) {
+        uint256 makerBefore = token.balanceOf(maker);
+        vm.prank(address(0x57A2));
+        try book.claimUnrevealed(maker, orderHash, bidder) {
             bidPayouts[k][bidder]++;
             successes[this.claimUnrevealed.selector]++;
             if (token.balanceOf(expected) - beforeBal != a.bond) _violation(6, "unrevealed forfeit paid the wrong party");
+            if (token.balanceOf(maker) != makerBefore) _violation(6, "maker collected an unrevealed bond");
         } catch { }
     }
 

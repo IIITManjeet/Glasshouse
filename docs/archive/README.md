@@ -45,3 +45,14 @@ it exists.
   keeps only what is still genuinely open; this is the session-by-session record behind it —
   the frontend restructure, the keeper's mainnet runs, the bonded round, the second-price
   claim, and every defect found and fixed along the way.
+
+## v2 fork rehearsals, added after submission
+
+Logs of v2 runs on a local anvil fork of Base. Nothing in them touched a live network; every
+address in them existed only on the fork. Read them in order.
+
+- **`v2-fork-rehearsal.md`** — the contracts through `scripts/rehearse-v2.ts`: every path,
+  gas and L1 fees.
+- **`v2-keeper-fork-session.md`** — the first keeper session on the public room.
+- **`v2-full-rehearsal.md`** — the keeper, the site and the verifier together on one fork.
+  This is the log v2's mainnet approval is read from (D-v2-11).

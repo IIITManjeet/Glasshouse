@@ -1,10 +1,13 @@
 # Glasshouse subgraph schema.
 #
-# Transcribed from docs/design/subgraph-design.md section 3. Conventions fixed there:
+# Transcribed from docs/design/subgraph-design.md section 3, with the v2 changes of
+# docs/design/subgraph-design-v2.md (rooms: one factory, one Book per room, the v1 Book
+# kept as the legacy room). Conventions fixed there:
 #
 #   - Every id is Bytes!. Address ids are the 20-byte address; the auction id is the
-#     contract's own key; composite ids are concatenations, spelled out per entity in
-#     section 3.2.
+#     Book address followed by the contract's own key, because the same (maker,
+#     orderHash) can be auctioned once per room; composite ids are concatenations,
+#     spelled out per entity in subgraph-design-v2.md section 3.
 #   - Solidity uint24 becomes Int (graph-ts maps it to i32). uint40/uint128/uint256
 #     become BigInt. Counters maintained by the mapping are Int. No BigDecimal
 #     anywhere: AssemblyScript has no floats and every ratio is divided by the
@@ -45,31 +48,56 @@ enum BondStatus {
   HELD                   # escrowed at commit (or zero bond), not yet claimed
   RETURNED               # claimBond
   FORFEITED_TO_MAKER     # claimForfeit, winner who did not fill
-  UNREVEALED_FORFEITED   # claimUnrevealed, committed and never revealed
+  UNREVEALED_FORFEITED   # claimUnrevealed, committed and never revealed. The recipient
+                         # is on UnrevealedForfeitedEvent: v1 the maker; v2 the
+                         # winner if the maker defaulted, else the burn address
+}
+
+# The maker bond (v2 only). Null on Auction when makerBond == 0, which includes every
+# auction in the legacy room: there is nothing held to describe.
+enum MakerBondStatus {
+  HELD                   # escrowed at open (or at enqueue), not yet claimed
+  RETURNED               # claimMakerBond by the maker, no default
+  SLASHED_TO_WINNER      # claimMakerBond by the winner, after MakerDefaulted
+}
+
+# One entry in a maker's queue of rounds (v2 only).
+enum QueuedRoundStatus {
+  QUEUED                 # enqueued, not yet opened or withdrawn
+  OPENED                 # opened by openNext; QueuedRound.auction is set
+  WITHDRAWN              # taken back by the maker with withdrawQueued
 }
 
 # Set from a constant list in src/provenance.ts. UNKNOWN means "not on our list",
 # not "external"; the page must say so.
 enum Provenance { TEAM INVITED UNKNOWN }
 
+# The last six are v2. The first three of those name an auction and implement
+# AuctionEvent; the other three are about a room or a maker's queue and do not.
 enum EventKind {
   AUCTION_OPENED BID_COMMITTED BID_REVEALED AUCTION_FILLED
   AUCTION_SETTLED BOND_CLAIMED FORFEIT_CLAIMED UNREVEALED_FORFEITED
+  MAKER_DEFAULTED MAKER_BOND_CLAIMED QUEUED_ROUND_OPENED
+  ROOM_CREATED ROUNDS_ENQUEUED QUEUED_ROUND_WITHDRAWN
 }
 
 # ---- protocol ------------------------------------------------------------------
 
+# One per subgraph. Keyed by the v2 factory, not by a Book: keyed by Book, the template
+# would have made one Protocol per room (v2.md F-v2-2). The legacy room's events count
+# here too, so the totals cover every Book the subgraph indexes.
 type Protocol @entity(immutable: false) {
-  id: Bytes!                                # Book address
+  id: Bytes!                                # GlasshouseBookFactory address
   name: String!                             # "Glasshouse"
   slug: String!                             # "glasshouse"
-  schemaVersion: String!                    # "0.5.0"
+  schemaVersion: String!                    # "2.0.0"
   subgraphVersion: String!                  # from package.json of subgraph/
-  methodologyVersion: String!               # "0.5.0"; bump when section 6 or 7 changes
+  methodologyVersion: String!               # "0.6.0"; bump when section 6 or 7 changes
   network: Network!
   type: ProtocolType!
-  startBlock: BigInt!                       # 50965408
+  startBlock: BigInt!                       # 50965408, the legacy Book's deploy block
 
+  cumulativeRoomCount: Int!                 # every Room, the legacy room included
   cumulativeAuctionCount: Int!
   cumulativeCommitCount: Int!
   cumulativeRevealCount: Int!
@@ -83,13 +111,39 @@ type Protocol @entity(immutable: false) {
   lastUpdateBlock: BigInt!
   lastUpdateTimestamp: BigInt!
 
+  rooms: [Room!]! @derivedFrom(field: "protocol")
   auctions: [Auction!]! @derivedFrom(field: "protocol")
   dailyUsageMetrics: [UsageMetricsDailySnapshot!]! @derivedFrom(field: "protocol")
 }
 
+# ---- room ----------------------------------------------------------------------
+
+# One Book. v2 rooms come from GlasshouseBookFactory.RoomCreated; the v1 Book has no such
+# event and is registered on its first AuctionOpened as the one room with isLegacy.
+# A room is a membership list, so there are deliberately no activity counters here
+# beyond auctionCount, and nothing that ranks one room against another.
+type Room @entity(immutable: false) {
+  id: Bytes!                                # Book address
+  protocol: Protocol!
+  factory: Bytes                            # null for the legacy room
+  creator: Account                          # RoomCreated.creator; null for the legacy room
+  inviteRoot: Bytes!                        # bytes32; zero for a public room and for legacy
+  name: String!                             # RoomCreated.name; a fixed label for legacy
+  isPublic: Boolean!                        # inviteRoot == 0
+  isLegacy: Boolean!                        # the v1 Book, 0xc4ea91Fe...
+  aqua: Bytes                               # the factory's aqua(); null for legacy (v1 has none)
+  createdAtBlock: BigInt!                   # RoomCreated block; the v1 deploy block for legacy
+  createdAtTimestamp: BigInt                # null for legacy: no event to take it from
+  createdTx: Bytes                          # null for legacy, likewise
+  auctionCount: Int!
+
+  auctions: [Auction!]! @derivedFrom(field: "room")
+}
+
 # ---- token ---------------------------------------------------------------------
 
-# The bond denomination. NOT the order's token pair; the Book never sees that.
+# The bond denomination, and in v2 also the maker's declared offerToken. NOT the order's
+# token pair; the Book never sees that.
 type Token @entity(immutable: false) {
   id: Bytes!                                # token address
   name: String
@@ -111,13 +165,18 @@ type Account @entity(immutable: false) {
   fillsRecorded: Int!                       # as taker in AuctionFilled
   forfeits: Int!                            # settled as winner with winnerForfeited
   unrevealedForfeits: Int!                  # UnrevealedForfeited naming this bidder
+  roomsCreated: Int!                        # RoomCreated naming this creator
+  makerDefaults: Int!                       # MakerDefaulted naming this maker
+  revealsForOthers: Int!                    # BidRevealed with revealedBy == this, bidder != this
 
   firstSeenBlock: BigInt!
   lastSeenBlock: BigInt!
 
   auctions: [Auction!]! @derivedFrom(field: "maker")
   bids: [Bid!]! @derivedFrom(field: "bidder")
-  reserveControl: ReserveControl @derivedFrom(field: "maker")
+  # One per room this account has opened auctions in: reserves are set per room.
+  # Was the single `reserveControl` while there was one Book.
+  reserveControls: [ReserveControl!]! @derivedFrom(field: "maker")
 }
 
 # Per-day active-user helper, Messari convention.
@@ -128,9 +187,11 @@ type ActiveAccount @entity(immutable: true) {
 # ---- auction -------------------------------------------------------------------
 
 type Auction @entity(immutable: false) {
-  # keccak256(abi.encodePacked(maker, orderHash)), identical to GlasshouseBook.key()
+  # Book address ++ keccak256(abi.encodePacked(maker, orderHash)), 52 bytes. The last 32
+  # are identical to GlasshouseBook.key() on either Book version.
   id: Bytes!
   protocol: Protocol!
+  room: Room!
   maker: Account!
   orderHash: Bytes!
   router: Bytes!
@@ -144,6 +205,18 @@ type Auction @entity(immutable: false) {
   revealBlocks: BigInt!                     # revealEnd - commitEnd
   exclusiveBlocks: BigInt!
   parameterSet: ParameterSet!
+
+  # v2 parameters, from AuctionOpened. The legacy room has none of them: zeros, a null
+  # offerToken, and queueIndex 0.
+  makerBond: BigInt!                        # uint128, in bondToken; 0 = unbonded maker
+  offerToken: Token                         # what the maker promises to deliver
+  minOffer: BigInt!                         # declared depth, in offerToken's own units
+  tlockRound: BigInt!                       # drand round the bids are sealed to; 0 = plain
+  # As the contract stores it: 0 = opened directly with open(), else the 1-based
+  # position in the maker's queue (QueuedRound.index + 1).
+  queueIndex: BigInt!
+  openedBy: Bytes!                          # QueuedRoundOpened.opener, else the maker
+  openTip: BigInt                           # the tip paid to openedBy; null if opened directly
 
   # block-space boundaries. Phase is NOT stored; see section 6.1.
   openedAtBlock: BigInt!
@@ -213,6 +286,17 @@ type Auction @entity(immutable: false) {
   winnerForfeited: Boolean!
   settlementMatchesDerivation: Boolean      # null until settled; see section 6.2
 
+  # maker default, from MakerDefaulted (v2; at most one per auction, the flag is sticky)
+  makerDefaulted: Boolean!
+  makerDefaultReason: Int                   # 1 not shipped/docked, 2 declared, 3 wallet, 4 allowance
+  makerDefaultObserved: BigInt              # in offerToken units, all four reasons
+  makerDefaultRequired: BigInt              # always minOffer
+  # The second self-test (v2 design 6.3): at settle, the emitted makerDefaulted equals
+  # "a MakerDefaulted event was indexed for this auction". Null until settled, and null
+  # in the legacy room, whose settle emits no such flag.
+  makerDefaultMatchesEvidence: Boolean
+  makerBondStatus: MakerBondStatus          # null when makerBond == 0
+
   # bond disposition
   bondsReturnedCount: Int!
   forfeitClaimed: Boolean!
@@ -227,7 +311,7 @@ type Auction @entity(immutable: false) {
 # ---- bid -----------------------------------------------------------------------
 
 type Bid @entity(immutable: false) {
-  id: Bytes!                                # auction.id ++ bidder (52 bytes)
+  id: Bytes!                                # auction.id ++ bidder (72 bytes)
   auction: Auction!
   bidder: Account!
   commitIdx: BigInt!                        # the tie-break key
@@ -235,6 +319,11 @@ type Bid @entity(immutable: false) {
   committedAtTimestamp: BigInt!
   committedTx: Bytes!
   bondAmount: BigInt!                       # auction.bond at commit
+  # The timelock ciphertext from BidCommitted, verbatim (160 bytes). Null for a plain
+  # round (tlockRound == 0) and in the legacy room. Indexed so a keeper or a stranger can
+  # find every sealed bid of a round with one query; the Book never stores it and cannot
+  # check it (v2.md 3.4, 4.5), so neither does this: it is a record, not a claim.
+  ciphertext: Bytes
 
   revealed: Boolean!
   bps: Int                                  # null until revealed
@@ -242,6 +331,9 @@ type Bid @entity(immutable: false) {
   revealedAtBlock: BigInt
   revealedAtTimestamp: BigInt
   revealedTx: Bytes
+  # Who sent the reveal: the bidder, or anyone else through revealFor (v2). In the legacy
+  # room it is always the bidder, because v1 reveal() reads msg.sender.
+  revealedBy: Bytes
   # this reveal took the lead, i.e. it made this bid the best. TRUE for the first reveal
   # of an auction, which takes the lead from nobody. The predicate is "the lead changed
   # hands here", not "someone was displaced": it is what a replay of who-led-when needs,
@@ -263,8 +355,12 @@ type Bid @entity(immutable: false) {
 # not computed here; see section 7.2. This is a control input to the reserve, and
 # nothing else: it is not a measure of market share and makes no claim about anyone
 # else's auctions.
+#
+# Per maker PER ROOM: a maker's reserve is set per room, and a private room's bidders
+# say nothing about the public room's.
 type ReserveControl @entity(immutable: false) {
-  id: Bytes!                                # maker address
+  id: Bytes!                                # Book address ++ maker address (40 bytes)
+  room: Room!
   maker: Account!
   settledAuctions: Int!
   settledEmpty: Int!                        # competition NONE
@@ -327,6 +423,7 @@ type BidCommittedEvent implements AuctionEvent @entity(immutable: true) {
   actor: Bytes!                             # bidder
   bid: Bid!
   commitIdx: BigInt!
+  ciphertext: Bytes                         # as on Bid; null when the event carried none
 }
 
 type BidRevealedEvent implements AuctionEvent @entity(immutable: true) {
@@ -337,11 +434,15 @@ type BidRevealedEvent implements AuctionEvent @entity(immutable: true) {
   timestamp: BigInt!
   txHash: Bytes!
   logIndex: Int!
-  actor: Bytes!                             # bidder
+  # revealedBy: the address that sent the reveal. The bidder for every self-reveal, which
+  # is every reveal in the legacy room, so v1 rows read exactly as before.
+  actor: Bytes!
   bid: Bid!
   bps: Int!
   revealOrder: Int!
   tookLead: Boolean!
+  revealedBy: Bytes!
+  selfRevealed: Boolean!                    # revealedBy == bidder
   # state of the auction AFTER this reveal was applied; lets the UI replay without
   # re-implementing the rule
   bestBpsAfter: Int!
@@ -382,6 +483,7 @@ type AuctionSettledEvent implements AuctionEvent @entity(immutable: true) {
   clearingBps: Int!
   winnerForfeited: Boolean!
   matchesDerivation: Boolean!
+  makerDefaulted: Boolean!                  # as emitted; false in the legacy room
 }
 
 type BondClaimedEvent implements AuctionEvent @entity(immutable: true) {
@@ -406,7 +508,9 @@ type ForfeitClaimedEvent implements AuctionEvent @entity(immutable: true) {
   txHash: Bytes!
   logIndex: Int!
   actor: Bytes!                             # maker
-  bid: Bid!                                 # the winner's bid, joined via settledWinner
+  # The winner's bid. v2's event names the bidder; the legacy room's does not, and it is
+  # joined via settledWinner, which is the address the contract charges.
+  bid: Bid!
   amount: BigInt!
 }
 
@@ -421,6 +525,133 @@ type UnrevealedForfeitedEvent implements AuctionEvent @entity(immutable: true) {
   actor: Bytes!                             # maker
   bid: Bid!
   amount: BigInt!
+  # Who received the bond: the maker, or in v2 the winner when the maker defaulted
+  # (D-v2-3). The maker in the legacy room, which has no other destination.
+  recipient: Bytes!
+}
+
+# ---- events, v2 only ------------------------------------------------------------
+
+type MakerDefaultedEvent implements AuctionEvent @entity(immutable: true) {
+  id: Bytes!
+  kind: EventKind!
+  auction: Auction!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  txHash: Bytes!
+  logIndex: Int!
+  actor: Bytes!                             # transaction.from (checkOffer is permissionless)
+  maker: Bytes!
+  reason: Int!                              # 1..4, see Auction.makerDefaultReason
+  observed: BigInt!
+  required: BigInt!
+}
+
+type MakerBondClaimedEvent implements AuctionEvent @entity(immutable: true) {
+  id: Bytes!
+  kind: EventKind!
+  auction: Auction!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  txHash: Bytes!
+  logIndex: Int!
+  actor: Bytes!                             # to; claimMakerBond is callable only by it
+  to: Bytes!
+  amount: BigInt!
+  slashed: Boolean!
+}
+
+type QueuedRoundOpenedEvent implements AuctionEvent @entity(immutable: true) {
+  id: Bytes!
+  kind: EventKind!
+  auction: Auction!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  txHash: Bytes!
+  logIndex: Int!
+  actor: Bytes!                             # opener
+  queuedRound: QueuedRound!
+  tip: BigInt!
+}
+
+type RoomCreatedEvent @entity(immutable: true) {
+  id: Bytes!                                # tx hash ++ logIndex (i32)
+  kind: EventKind!
+  room: Room!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  txHash: Bytes!
+  logIndex: Int!
+  actor: Bytes!                             # creator
+  inviteRoot: Bytes!
+  name: String!
+}
+
+type RoundsEnqueuedEvent @entity(immutable: true) {
+  id: Bytes!
+  kind: EventKind!
+  room: Room!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  txHash: Bytes!
+  logIndex: Int!
+  actor: Bytes!                             # maker
+  fromIndex: BigInt!
+  count: BigInt!
+}
+
+type QueuedRoundWithdrawnEvent @entity(immutable: true) {
+  id: Bytes!
+  kind: EventKind!
+  room: Room!
+  blockNumber: BigInt!
+  timestamp: BigInt!
+  txHash: Bytes!
+  logIndex: Int!
+  actor: Bytes!                             # maker
+  queuedRound: QueuedRound!
+  orderHash: Bytes!
+}
+
+# ---- the queue (v2) ---------------------------------------------------------------
+
+# One entry in a maker's queue in one room. RoundsEnqueued carries only (fromIndex,
+# count), so an entry's orderHash and tip are unknown until it opens or is withdrawn;
+# no eth_call fills them in, because a call runs against the END of the block and an
+# entry enqueued and opened in the same block would read back as zeros. The Book's
+# queued(maker, index) view is the source for notBefore and the params of a pending
+# entry.
+#
+# QueuedRoundOpened does not carry the index either. It is recovered by replaying the
+# contract's own rule (GlasshouseBookV2._nextQueued): the first entry at or after the
+# head that is neither opened nor withdrawn.
+type QueuedRound @entity(immutable: false) {
+  id: Bytes!                                # Book ++ maker ++ index (i32), 44 bytes
+  room: Room!
+  maker: Account!
+  index: BigInt!                            # 0-based, as in the events and the views
+  status: QueuedRoundStatus!
+  orderHash: Bytes                          # null while QUEUED
+  tip: BigInt                               # set when OPENED
+  opener: Bytes                             # set when OPENED
+  auction: Auction                          # set when OPENED
+  enqueuedAtBlock: BigInt!
+  enqueuedTx: Bytes!
+  closedAtBlock: BigInt                     # the openNext or withdrawQueued block
+  closedTx: Bytes
+}
+
+# Per maker per room: the counters and the replayed head.
+type MakerQueue @entity(immutable: false) {
+  id: Bytes!                                # Book ++ maker, 40 bytes
+  room: Room!
+  maker: Account!
+  enqueuedCount: Int!                       # queueLength(maker)
+  openedCount: Int!
+  withdrawnCount: Int!
+  pendingCount: Int!                        # enqueued - opened - withdrawn
+  head: BigInt!                             # the stored head: last opened index + 1
+  lastOpened: Auction                       # queueCurrent(maker), as an auction
 }
 
 # ---- usage, Messari common conventions, counts only ------------------------------

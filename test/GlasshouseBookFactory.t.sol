@@ -39,7 +39,7 @@ contract GlasshouseBookFactoryTest is Test {
 
     function setUp() public {
         aqua = new MockAqua();
-        factory = new GlasshouseBookFactory(address(aqua));
+        factory = new GlasshouseBookFactory(address(aqua), ROUTER);
         token = new RoomToken();
         vm.roll(1000);
     }
@@ -196,7 +196,7 @@ contract GlasshouseBookFactoryTest is Test {
 
     /// @dev A factory built with no Aqua makes rooms that refuse every bonded open.
     function test_FactoryWithoutAqua_RoomsRefuseMakerBonds() public {
-        GlasshouseBookFactory blind = new GlasshouseBookFactory(address(0));
+        GlasshouseBookFactory blind = new GlasshouseBookFactory(address(0), ROUTER);
         GlasshouseBookV2 room = GlasshouseBookV2(blind.create(bytes32(0), "blind"));
         OpenParams memory p = _params();
         p.makerBond = 1;

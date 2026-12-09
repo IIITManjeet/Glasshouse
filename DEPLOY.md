@@ -21,6 +21,10 @@ Aqua activity, so it is a fallback and not the plan.
 
 Both contracts are on Base mainnet (8453) from block 50,965,408.
 
+**v2 (the room factory and the public room) is not deployed.** It has been rehearsed on a
+local fork only, and goes to mainnet only on explicit approval after that log has been read.
+See [v2: the room factory and the public room](#v2-the-room-factory-and-the-public-room).
+
 **Two environment variables on the Vercel project**, both optional and both public by
 construction -- the site is a static export, so every `NEXT_PUBLIC_*` value is inlined into a
 chunk anyone can download:
@@ -183,6 +187,7 @@ KEEPER_PAUSE_BLOCKS=600 npx hardhat run scripts/keeper.ts --network base
 | `KEEPER_MAX_ROUNDS` | all remaining | Stop after N rounds. Use it for the first live run. |
 | `KEEPER_PAUSE_BLOCKS` | `0` | Blocks to wait between rounds. `0` runs them back to back. |
 | `DRY_RUN` | unset | Refuses to run unless the node reports itself as a fork. |
+| `KEEPER_BOOK` | `v1` | `v2` runs the v2 public room instead (see v2.8). `v1` is this keeper, unchanged. |
 
 **`KEEPER_PAUSE_BLOCKS` exists because unpaced is wrong for anything but a live demo.**
 A round is ~135 blocks, so 300 rounds back to back exhaust the table in about 22 hours —
@@ -198,6 +203,233 @@ cold snapshot **permanently** while burning real rounds. Delete the file to star
 **Do not let the machine sleep.** The keeper resumes from state on restart, but a reveal
 window missed while it was asleep leaves a sealed house bid that never opens — the exact
 behaviour the mechanism exists to punish, displayed on the board.
+
+---
+
+# v2: the room factory and the public room
+
+`docs/design/v2.md` §9, as runbook. v2 adds a factory and the Books it creates; the v1 Book
+and the router above are not redeployed and keep working exactly as they do (§2). Every
+address lives in [`config/deployments.json`](./config/deployments.json); until step 5 the v2
+entries there are zero-address placeholders.
+
+> **The approval gate (D-v2-11).** Steps 1-3 run now, against a local fork only. **Step 4
+> is a stop.** Nothing from step 5 on is run until the user has read the fork rehearsal log
+> and said, explicitly and in writing, to deploy. Steps 5-9 are written down so they are
+> ready, not so they can be run. No v2 transaction has been sent to any live network.
+
+## v2.1 Build and sizes
+
+```bash
+npm run build && npm run size
+```
+
+The log must show `GlasshouseBookV2` (13,895 B), `GlasshouseBookFactory` (15,003 B) and the
+**unchanged** `GlasshouseRouter` (21,108 B, 3,468 B headroom). `GlasshouseRouterUntouchedTest`
+pins the router's sources and settings (I-10).
+
+## v2.2 Tests
+
+```bash
+forge test                                  # unit, fuzz, invariant, and the fork suite
+forge test --match-path 'test/fork/*' -vv   # the fork suite alone
+```
+
+The fork tests fork `BASE_RPC_URL`, falling back to the public `https://mainnet.base.org`
+like `AquaBaseFork`; without a reachable RPC they skip visibly rather than pass.
+`test/fork/AquaBaseForkV2.t.sol` is §3.9's fork list: the bonded headline fill, F-v2-1
+(a hook-bearing order is unfillable until its round opens), default by docking, default by
+an unfunded wallet, and `openNext` on a pre-shipped order that then really fills.
+
+`forge test` rewrites `config/rounds.json` through `GenerateRounds`. In a CRLF checkout that
+is a line-ending-only change: restore it, never commit it.
+
+## v2.3 Fork rehearsal
+
+Everything below talks to `127.0.0.1:8545` and nothing else.
+
+```bash
+anvil --fork-url "${BASE_RPC_URL:-https://mainnet.base.org}" --chain-id 8453
+
+BASE_RPC_URL=http://127.0.0.1:8545 node scripts/preflight.mjs 8453
+
+npx hardhat ignition deploy ignition/modules/GlasshouseV2.ts --network baseFork \
+  --parameters ignition/parameters/chain-8453.json --deployment-id rehearsal-v2-fork
+
+BASE_RPC_URL=http://127.0.0.1:8545 V2_FACTORY=<factory> node scripts/preflight.mjs 8453
+ROUNDS_V2_BOOK=<public room> forge test --match-test test_GenerateRoundsV2Table -vv
+npx hardhat run scripts/rehearse-v2.ts --network baseFork
+```
+
+**Always pass `--deployment-id rehearsal-…`.** The fork reports chain 8453, so without it
+Ignition would write the throwaway fork deployment into `ignition/deployments/chain-8453/`,
+beside the real v1 journal. `rehearsal-*` directories are gitignored, and so is
+`config/rounds-v2.fork.json`, the round table built for the fork's room.
+
+`scripts/rehearse-v2.ts` refuses anything but anvil on chain 8453. On the room Ignition
+deployed, it ships three orders to the real Aqua, enqueues all three in one `enqueue` with
+the house maker bond and a drand timelock, opens them with `openNext`/`settleAndOpenNext`,
+has two bidders commit real quicknet ciphertexts that the keeper account decrypts and opens
+with `revealFor`, fills rounds 1 and 3 through the live router, docks round 2 mid-window to
+produce `MakerDefaulted` and the winner's claim of the maker bond, claims every bond, and
+checks the room's escrow is empty. It logs the gas and L1 data fee of every transaction.
+
+**The log: [`docs/archive/v2-fork-rehearsal.md`](./docs/archive/v2-fork-rehearsal.md).**
+
+### The v2 keeper on the fork (Phase 5)
+
+The real keeper replaces `rehearse-v2.ts` for this step. Run anvil with `--block-time 2`
+so the fork makes blocks on Base's clock by itself (the keeper waits for blocks and for drand
+in wall time, like it will on mainnet), deploy and generate the table as above, then:
+
+```bash
+anvil --fork-url "${BASE_RPC_URL:-https://mainnet.base.org}" --chain-id 8453 --block-time 2
+
+KEEPER_BOOK=v2 DRY_RUN=1 BASE_RPC_URL=http://127.0.0.1:8545 KEEPER_V2_BOOK=<public room> \
+  KEEPER_COMMIT_BLOCKS=30 KEEPER_REVEAL_BLOCKS=30 KEEPER_MAX_ROUNDS=4 KEEPER_K=4 \
+  KEEPER_BOND_WEI=20000000000000 KEEPER_DRY_RUN_VISITORS=2 \
+  KEEPER_DRY_RUN_DOCK_ROUND=2 KEEPER_DRY_RUN_LATE_ROUND=4 KEEPER_DRY_RUN_LATE_BLOCKS=10 \
+  npx hardhat run scripts/keeper.ts --network baseFork
+```
+
+The `KEEPER_DRY_RUN_*` levers add two visitor bidders (anvil dev accounts) so `revealFor`
+has other people's bids to open, have the maker dock round 2 inside the winner's window, and
+open round 4 ten blocks late so its drand round is already public at `commitEnd` and the
+D-v2-13 fallback fires. The keeper refuses all of them, and `KEEPER_V2_BOOK`, without
+`DRY_RUN=1`.
+
+**The keeper's log: [`docs/archive/v2-keeper-fork-session.md`](./docs/archive/v2-keeper-fork-session.md).**
+`MakerDefaulted` on the docked round with the winner taking the maker bond, clean claims on
+the other three, and the fallback on the late round.
+
+The v2 live fill rehearses the same way: `BASE_RPC_URL=<fork> LIVE_V2_BOOK=<room> forge test
+--match-test test_PreflightV2_TheLiveRunFills` writes `config/live-fill-v2.fork.json`, then
+`LIVE_BOOK=v2 DRY_RUN=1 BASE_RPC_URL=<fork> LIVE_V2_BOOK=<room> npx hardhat run
+scripts/run-live-fill.ts --network baseFork`.
+
+`verify-run.mjs --factory` (Phase 7) reads every room the fork factory created and checks
+the v2 rules; against a `rehearse-v2.ts` rehearsal it passed 12 of 12 (the rehearsal log
+has it). Run it after every rehearsal:
+
+```sh
+node scripts/verify-run.mjs --rpc http://127.0.0.1:8545 --factory <fork factory> --from <fork block>
+```
+
+### Every piece together, and the site (Phase 6)
+
+The rehearsal the approval is read from: on one fork, the Ignition deploy, the real keeper
+with the levers above, the site's own room path, and `verify-run.mjs --factory` over all of it
+(12 of 12). The site's path runs the functions the room pages call, from `web/lib/bid.ts`,
+with anvil dev accounts standing in for the wallet:
+
+```sh
+node scripts/rehearse-site-v2.mjs --rpc http://127.0.0.1:8545 --factory <fork factory>
+```
+
+It makes an invite-only room, has a stranger refused before the wallet, seals two bids to the
+real drand beacon, has the stranger decrypt and open both, and settles. The pages themselves
+read a fork with `?rpc=<fork>&factory=<fork factory>&from=<a block after the fork point>`;
+without `from`, a log scan reaching below the fork point is proxied upstream by anvil.
+
+**The log: [`docs/archive/v2-full-rehearsal.md`](./docs/archive/v2-full-rehearsal.md).**
+The subgraph handlers pass under matchstick (Phase 4) but have not indexed a fork.
+
+## v2.4 Stop. User approval.
+
+Read the rehearsal log. Deploy only on an explicit, written instruction (D-v2-11).
+
+## v2.5 Base mainnet deploy (after approval)
+
+```bash
+node scripts/preflight.mjs 8453
+npx hardhat ignition deploy ignition/modules/GlasshouseV2.ts --network base \
+  --parameters ignition/parameters/chain-8453.json
+npx hardhat verify --network base <factory> \
+  0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a 0x5c3baE054e8b4915a13726B397b1AeA864247DBf
+npx hardhat verify --network base <public room> \
+  0x0000000000000000000000000000000000000000000000000000000000000000 \
+  0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a 0x5c3baE054e8b4915a13726B397b1AeA864247DBf
+```
+
+Preflight now checks the factory's Aqua argument has code and matches
+`config/deployments.json`. The public room is created by the factory, so it is verified with
+the constructor arguments the factory passed, `(bytes32(0), aqua, router)`; both constructors
+take the router since D-v2-14 pinned each Book to one. Then record the factory, the public
+room and the deploy block in `config/deployments.json` (`base.v2`), in `web/lib/deployments.ts`
+(`V2`; `test/js/book-v2.test.js` fails until the two agree), in this file and in
+`subgraph/README.md`; run `node scripts/preflight.mjs 8453` again, which now reads the
+deployed factory's `aqua()` back; and generate the v2 round table:
+
+```bash
+forge test --match-test test_GenerateRoundsV2Table -vv   # writes config/rounds-v2.json
+```
+
+## v2.6 Subgraph v2 (after approval)
+
+`graph codegen && graph build && graph test`, deploy to Studio as a new version, publish to
+the network (an Arbitrum One transaction, as before), wait for sync, then run
+`scripts/cross-check-subgraph.mjs --id <v2 subgraph id> --factory <factory> --book <v1 Book>`
+against it. It matches auctions by the subgraph's Book-prefixed id, so it needs the 2.0.0
+schema and refuses the v0.9 deployment.
+
+## v2.7 Site (after approval)
+
+The rooms pages need nothing more than `web/lib/deployments.ts` (v2.5): with a real factory
+there, `/rooms` lists rooms from its logs. Set `NEXT_PUBLIC_SUBGRAPH_V2_URL` to the v2 version's
+Studio query URL so `/rooms` reads the index (and counts auctions) instead.
+
+Then the live board. Point `NEXT_PUBLIC_SUBGRAPH_URL` at the v2 version only together with the
+v1 board's id change: `web/lib/subgraph.ts` `auctionId` must grow the Book prefix the 2.0.0
+schema uses, or every timeline lookup misses. The public room becomes the front page.
+Re-emit `/evidence` with `verify-run.mjs --emit --factory <factory> --book <v1 Book>`, so the
+legacy room is verified beside the new ones.
+
+## v2.8 Keeper (after approval)
+
+One bounded, watched mainnet session with dust, bonded and timelocked
+(`KEEPER_MAX_ROUNDS=3`), then paced. House defaults for the public room are in
+`config/auction.json` under `publicRoom` (D-v2-12):
+
+| | Value | Basis |
+|---|---|---|
+| `K` | 12 | rounds per `enqueue` batch |
+| `makerBondWei` | 6,000,000,000,000 (0.000006 WETH) | about three rounds of a bidder's gas with the first (cold) reveal, measured on the fork; the rehearsal ran at the earlier 5e12, sized on the mean reveal; arithmetic in `config/auction.json` and the rehearsal log |
+| `tipWei` | 0 | while the house keeper runs; a small tip once it is meant to run unattended |
+
+One WETH approval from the maker to the room must cover `K * (makerBond + tip)` (F-v2-5);
+the keeper approves `2 * K * (makerBond + tip + house bond)` so the house's own bidder bonds
+fit too.
+
+```bash
+KEEPER_BOOK=v2 KEEPER_MAX_ROUNDS=3 npx hardhat run scripts/keeper.ts --network base
+```
+
+The room comes from `config/deployments.json` and the orders from `config/rounds-v2.json`
+(v2.5). Extra variables for v2, beside the v1 ones:
+
+| Variable | Default | What it does |
+|---|---|---|
+| `KEEPER_K` | `publicRoom.K` (12) | rounds shipped and enqueued per batch, capped by `KEEPER_MAX_ROUNDS` |
+| `KEEPER_MAKER_BOND_WEI` | `publicRoom.makerBondWei` | maker bond per round, in WETH |
+| `KEEPER_TIP_WEI` | `publicRoom.tipWei` (0) | tip paid to whoever calls `openNext` |
+| `KEEPER_TLOCK` | on | `0` opens rounds without a timelock (D-v2-6 says on by default) |
+| `KEEPER_TLOCK_MARGIN_S` | `config/drand.json` M | margin M of §4.3; 12 s for the advocated windows, 30 s otherwise |
+
+**`KEEPER_PAUSE_BLOCKS` is also the slack for a late round.** A queued round's drand round is
+fixed at `enqueue` (D-v2-13), and a round opened late settles late, which delays the next
+one. With a pause of at least the lateness, the next round still opens at its `notBefore`;
+with none, lateness carries forward and the keeper falls back to unsealed bids until it is
+absorbed. The keeper's state lives in `.keeper-state.v2.json` (and `.v2.dryrun.json` on a fork);
+stopping mid-batch leaves the rest of the batch queued with its bonds escrowed, and a re-run
+continues it.
+
+## v2.9 Documents (after approval)
+
+`CHANGELOG.md` `[2.0.0]`; README "Future work" rewritten as "Built in v2", with what each
+item still does not prove; `docs/design/LLD.md` re-versioned or superseded by `LLD-v2.md`;
+`docs/README.md` index updated.
+
+There is still no rollback. A wrong v2 Book means a v3 Book; v2 programs keep resolving on v2.
 
 ---
 

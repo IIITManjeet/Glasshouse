@@ -127,6 +127,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               <nav className="flex flex-wrap items-center gap-x-6 gap-y-2 text-[0.8125rem] font-medium text-ink-soft">
                 <NavLink href="/">Live</NavLink>
                 <NavLink href="/rounds">Rounds</NavLink>
+                <NavLink href="/rooms">Rooms</NavLink>
                 <NavLink href="/evidence">Evidence</NavLink>
                 <NavLink href="/faq">FAQ</NavLink>
                 {/* AFTER the nav and visually quieter than it, because connecting is

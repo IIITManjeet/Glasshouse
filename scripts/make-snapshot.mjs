@@ -20,20 +20,20 @@
 // plainly says. Everything the subgraph derives -- competition class, thinness, the
 // reserve window -- stays the subgraph's job.
 
-import { writeFileSync, mkdirSync } from "node:fs";
-import { createPublicClient, http, parseEventLogs } from "viem";
-import { base } from "viem/chains";
+import { writeFileSync, mkdirSync, existsSync } from "node:fs";
 import { readFileSync } from "node:fs";
+import { pathToFileURL } from "node:url";
 
-import { baseTransport, rpc } from "./lib/chain.ts";
+import { readLogs } from "./verify-run.mjs";
 
-const BOOK = "0xc4ea91Fe700918220423ac307C6B1c59650FFbfe";
-const DEPLOY_BLOCK = 50_965_408n;
+const DEPLOYMENTS = JSON.parse(readFileSync(new URL("../config/deployments.json", import.meta.url), "utf8")).base;
+const BOOK = DEPLOYMENTS.v1.book;
+const DEPLOY_BLOCK = BigInt(DEPLOYMENTS.v1.deployBlock);
+// The v2 factory, once it exists. A zero address is deployments.json's placeholder for
+// "not deployed yet", and scanning it would find nothing, so it is skipped rather than
+// asked about.
+const FACTORY = /^0x0*$/.test(DEPLOYMENTS.v2.factory) ? null : DEPLOYMENTS.v2.factory;
 const OUT = new URL("../site/data/snapshot.js", import.meta.url);
-
-const bookAbi = JSON.parse(
-  readFileSync(new URL("../subgraph/abis/GlasshouseBook.json", import.meta.url), "utf8"),
-);
 
 // eth_getLogs NEEDS ITS OWN ENDPOINT, not the shared fallback in lib/chain.ts.
 //
@@ -47,64 +47,74 @@ const bookAbi = JSON.parse(
 //   mainnet.base.org         works, capped at a block range it does not promise to keep
 //
 // So this uses Base's own endpoint. THE CAP IS NOT A CONSTANT: it was 10,000 blocks when
-// this list was written and is 2,000 today, which silently broke this scan -- the failure
-// is an RPC error naming the new cap, not an empty result, but it stops the snapshot being
-// regenerated at all. So the size below is a STARTING size, and readLogs() renegotiates it
-// down from whatever the endpoint reports. BASE_RPC_URL overrides the endpoint for anyone
-// with an archive provider, and a larger cap there is used as-is.
+// this list was written, 2,000 later, and 500 on 2026-10-08. The scan is verify-run's
+// readLogs(), which renegotiates the chunk down from whatever the endpoint reports, and
+// which also discovers the factory's rooms and decodes each Book with its own ABI.
+// BASE_RPC_URL overrides the endpoint for anyone with an archive provider.
 const LOGS_RPC = process.env.BASE_RPC_URL ?? "https://mainnet.base.org";
-const CHUNK = 9_000n;
 
 const short = (a) => `${a.slice(0, 6)}…${a.slice(-4)}`;
 
-// Which keeper round an order hash belongs to, or null for the pre-keeper auctions.
-const ROUND_TABLE = JSON.parse(readFileSync(new URL("../config/rounds.json", import.meta.url), "utf8"));
-const roundOf = (hash) =>
-  ROUND_TABLE.rounds.find((r) => r.orderHash.toLowerCase() === hash.toLowerCase())?.round ?? null;
+// Which keeper round an order hash belongs to, or null for the pre-keeper auctions. A
+// manifest is per Book (each order's hook names its Book), so a hash is looked up only in
+// the manifest for the Book it was auctioned on. config/rounds-v2.json joins once the v2
+// keeper writes it.
+const MANIFESTS = ["../config/rounds.json", "../config/rounds-v2.json"]
+  .map((p) => new URL(p, import.meta.url))
+  .filter((u) => existsSync(u))
+  .map((u) => JSON.parse(readFileSync(u, "utf8")));
+const ROUND_TABLE = MANIFESTS[0];
+export const roundOf = (book, hash, manifests = MANIFESTS) =>
+  manifests
+    .find((m) => m.book.toLowerCase() === book.toLowerCase())
+    ?.rounds.find((r) => r.orderHash.toLowerCase() === hash.toLowerCase())?.round ?? null;
 
-async function main() {
-  const client = createPublicClient({ chain: base, transport: http(LOGS_RPC, { retryCount: 3, retryDelay: 1000 }) });
-  const head = await rpc(() => client.getBlockNumber(), "head");
+/**
+ * The rooms the snapshot lists: the legacy v1 Book first, then every RoomCreated. The
+ * legacy room's label is ours, the same one the subgraph gives it (subgraph-design-v2.md 4).
+ */
+export function snapshotRooms(rooms, legacyBook = BOOK, legacyBlock = Number(DEPLOY_BLOCK)) {
+  return [
+    {
+      book: legacyBook.toLowerCase(),
+      name: "Glasshouse v1",
+      isLegacy: true,
+      isPublic: true,
+      inviteRoot: "0x" + "0".repeat(64),
+      createdAtBlock: legacyBlock,
+    },
+    ...rooms.map((r) => ({
+      book: r.book,
+      name: r.name,
+      isLegacy: false,
+      isPublic: /^0x0*$/.test(r.inviteRoot),
+      inviteRoot: r.inviteRoot,
+      createdAtBlock: r.createdAtBlock,
+    })),
+  ];
+}
 
-  console.log(`  scanning ${BOOK} from ${DEPLOY_BLOCK} to ${head}`);
-  const logs = [];
-  let chunk = CHUNK;
-  for (let from = DEPLOY_BLOCK; from <= head; ) {
-    const to = from + chunk > head ? head : from + chunk;
-    try {
-      logs.push(
-        ...(await rpc(
-          () => client.getLogs({ address: BOOK, fromBlock: from, toBlock: to }),
-          `logs ${from}-${to}`,
-        )),
-      );
-      from = to + 1n;
-    } catch (e) {
-      // The endpoint caps eth_getLogs and says so in the error. Take the cap it names
-      // rather than failing the whole scan, and halve only if it named nothing usable.
-      const m = /limited to (?:a )?([\d,_]+)\s*(?:block\s*)?range/i.exec(String(e?.message ?? e));
-      const allowed = m ? BigInt(m[1].replace(/[,_]/g, "")) : null;
-      const next = allowed && allowed > 0n ? allowed : chunk / 2n;
-      if (next >= chunk || next < 1n) throw e;
-      console.log(`  endpoint caps eth_getLogs at ${next} blocks; continuing at that size`);
-      chunk = next;
-    }
-  }
-  console.log(`  ${logs.length} log(s)`);
-
-  const decoded = parseEventLogs({ abi: bookAbi, logs });
+/**
+ * Fold decoded Book logs (verify-run's readLogs shape: each event carries `address`) into
+ * the snapshot's auction records, newest first. Pure, so the tests can drive it. Keyed by
+ * Book as well as (maker, orderHash): the same order can be auctioned once per room.
+ */
+export function foldAuctions(decoded, { manifests = MANIFESTS, log = console } = {}) {
   const auctions = new Map();
 
-  const key = (maker, orderHash) => `${maker.toLowerCase()}-${orderHash.toLowerCase()}`;
-  const get = (maker, orderHash) => {
-    const k = key(maker, orderHash);
+  const key = (book, maker, orderHash) => `${book}-${maker.toLowerCase()}-${orderHash.toLowerCase()}`;
+  const get = (book, maker, orderHash) => {
+    const k = key(book, maker, orderHash);
     if (!auctions.has(k)) {
       auctions.set(k, {
         id: k,
+        // The room the auction ran in. Every consumer that builds an auction key, an id or
+        // a contract call needs it once there is more than one Book.
+        book,
         // Matched against the precomputed round table so both data paths carry the same
         // fields. A historic auction predating the keeper has no round; null, not
         // undefined, so a consumer can tell "no round" from "field missing".
-        round: roundOf(orderHash),
+        round: roundOf(book, orderHash, manifests),
         maker: maker.toLowerCase(),
         orderHash: orderHash.toLowerCase(),
         openedAtBlock: null,
@@ -138,7 +148,10 @@ async function main() {
   };
 
   for (const e of decoded) {
-    const a = get(e.args.maker, e.args.orderHash);
+    // Queue events name a maker's queue, not an auction (RoundsEnqueued has no order hash;
+    // QueuedRoundWithdrawn's never opened), so they are not auctions here either.
+    if (!e.args?.maker || !e.args?.orderHash || e.eventName === "QueuedRoundWithdrawn") continue;
+    const a = get(String(e.address ?? "").toLowerCase(), e.args.maker, e.args.orderHash);
     const n = Number(e.blockNumber);
     switch (e.eventName) {
       case "AuctionOpened":
@@ -195,7 +208,7 @@ async function main() {
         a.settlementMatchesDerivation =
           derivedWinner.toLowerCase() === a.settledWinner && derivedClearing === a.settledClearingBps;
         if (!a.settlementMatchesDerivation) {
-          console.error(
+          log.error(
             `  MISMATCH on ${a.orderHash}: emitted ${a.settledWinner} at ${a.settledClearingBps} bps, ` +
             `derived ${derivedWinner} at ${derivedClearing} bps`,
           );
@@ -207,10 +220,24 @@ async function main() {
     }
   }
 
-  const list = [...auctions.values()].sort((x, y) => (y.openedAtBlock ?? 0) - (x.openedAtBlock ?? 0));
+  return [...auctions.values()].sort((x, y) => (y.openedAtBlock ?? 0) - (x.openedAtBlock ?? 0));
+}
+
+async function main() {
+  console.log(`  scanning ${BOOK}${FACTORY ? ` and the rooms of factory ${FACTORY}` : ""} from ${DEPLOY_BLOCK}`);
+  const { head, decoded, rooms } = await readLogs({
+    rpc: LOGS_RPC,
+    from: DEPLOY_BLOCK,
+    to: null,
+    factory: FACTORY,
+    books: [BOOK],
+  });
+  console.log(`  ${decoded.length} log(s), ${rooms.length} room(s) from the factory, head ${head}`);
+
+  const list = foldAuctions(decoded);
   for (const a of list) {
     console.log(
-      `  auction ${short(a.orderHash)}  opened ${a.openedAtBlock}  commits ${a.committedCount}  ` +
+      `  auction ${short(a.book)} ${short(a.orderHash)}  opened ${a.openedAtBlock}  commits ${a.committedCount}  ` +
       `reveals ${a.revealedCount}  filled ${a.filled}  settled ${a.settled}` +
       (a.settlementMatchesDerivation === null ? "" : `  replay=${a.settlementMatchesDerivation ? "matches" : "MISMATCH"}`),
     );
@@ -220,7 +247,10 @@ async function main() {
     producedAt: new Date().toISOString(),
     producedBy: "scripts/make-snapshot.mjs, from GlasshouseBook logs on Base",
     head: Number(head),
+    // The legacy Book, kept where the page has always read it. Every auction now carries
+    // its own `book`, and `rooms` lists every Book the snapshot covers.
     book: BOOK,
+    rooms: snapshotRooms(rooms),
     auctions: list,
   };
 
@@ -246,7 +276,7 @@ async function main() {
   // auctions(maker, orderHash) as a view, so the page can read every round over plain
   // eth_call -- but only if it knows which hashes to ask about, and those are
   // deterministic and precomputed rather than discoverable. Hence this.
-  const rounds = JSON.parse(readFileSync(new URL("../config/rounds.json", import.meta.url), "utf8"));
+  const rounds = ROUND_TABLE;
   const manifest = {
     maker: rounds.maker,
     book: rounds.book,
@@ -262,7 +292,10 @@ async function main() {
   console.log(`  wrote site/data/rounds.js with ${manifest.rounds.length} round hashes\n`);
 }
 
-main().catch((e) => {
-  console.error(e);
-  process.exitCode = 1;
-});
+// Run only when invoked directly, so the tests can import foldAuctions() and snapshotRooms().
+if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
+  main().catch((e) => {
+    console.error(e);
+    process.exitCode = 1;
+  });
+}

@@ -10,6 +10,14 @@
 //   node scripts/preflight.mjs 8453
 //
 // Reads the RPC URL from BASE_RPC_URL (8453) or BASE_SEPOLIA_RPC_URL (84532).
+//
+// v2 (ignition/modules/GlasshouseV2.ts) passes the same `aqua` parameter to
+// GlasshouseBookFactory, and every room the factory creates reads it for the maker-bond
+// offer check. A factory pointed at an address with no code would create Books whose
+// every bonded `open` reverts, and the factory is immutable, so the whole v2 deployment
+// would have to be redone. So the factory's Aqua argument is checked here as its own
+// line, against config/deployments.json too, and once a factory is recorded there its
+// on-chain `aqua()` is read back and checked the same way.
 
 import { readFile, readdir } from "node:fs/promises";
 import { join } from "node:path";
@@ -74,7 +82,7 @@ async function* walk(dir) {
   }
 }
 
-async function routerSize() {
+async function artifactSize(contractName) {
   for await (const file of walk("artifacts")) {
     let artifact;
     try {
@@ -82,12 +90,90 @@ async function routerSize() {
     } catch {
       continue;
     }
-    if (artifact.contractName !== "GlasshouseRouter") continue;
+    if (artifact.contractName !== contractName) continue;
     const bytecode = artifact.deployedBytecode?.object ?? artifact.deployedBytecode;
     if (typeof bytecode !== "string") continue;
     return (bytecode.replace(/^0x/, "").length / 2) | 0;
   }
   return null;
+}
+
+// --- v2: the factory's Aqua argument -----------------------------------------------
+
+// `aqua()` on GlasshouseBookFactory: `cast sig "aqua()"`.
+const AQUA_SELECTOR = "0xfe6a8705";
+
+async function checkFactoryAqua(aquaParam) {
+  let deployments = null;
+  try {
+    deployments = JSON.parse(await readFile("config/deployments.json", "utf8"));
+  } catch {
+    warn("config/deployments.json not readable; skipping the cross-check against it");
+  }
+  const entry = deployments && Object.values(deployments).find((d) => d && d.chainId === Number(chainId));
+
+  if (chain.needsAqua) {
+    if (isZero(aquaParam)) fail("v2: the factory's aqua argument is zero, so no room could ever take a maker bond");
+    else if (await hasCode(aquaParam)) pass(`v2: the factory's aqua argument ${aquaParam} has code`);
+    else fail(`v2: the factory's aqua argument ${aquaParam} has NO CODE on ${chain.name}. The factory is immutable; do not deploy it.`);
+  } else if (isZero(aquaParam)) {
+    warn("v2: the factory's aqua argument is zero, so its rooms refuse every bonded open (NoEvidencePath)");
+  }
+
+  if (entry?.external?.aqua) {
+    if (aquaParam.toLowerCase() === entry.external.aqua.toLowerCase()) pass("v2: aqua argument matches config/deployments.json");
+    else fail(`v2: aqua argument ${aquaParam} differs from config/deployments.json (${entry.external.aqua})`);
+  }
+
+  // After deploy step 5: read the recorded factory's immutable back and check it too.
+  // V2_FACTORY names one that is not recorded, such as a fork rehearsal's.
+  const factory = process.env.V2_FACTORY || entry?.v2?.factory;
+  if (factory && !isZero(factory)) {
+    if (!(await hasCode(factory))) {
+      fail(`v2: factory ${factory} in config/deployments.json has NO CODE on ${chain.name}`);
+    } else {
+      const word = await rpcCall("eth_call", [{ to: factory, data: AQUA_SELECTOR }, "latest"]);
+      const onChain = `0x${word.slice(-40)}`;
+      if (!(await hasCode(onChain))) fail(`v2: the deployed factory's aqua() ${onChain} has NO CODE`);
+      else if (onChain.toLowerCase() !== aquaParam.toLowerCase()) fail(`v2: the deployed factory's aqua() ${onChain} differs from the parameter ${aquaParam}`);
+      else pass(`v2: deployed factory ${factory} reads aqua() ${onChain}, which has code`);
+    }
+  }
+}
+
+// --- v2: the factory's router argument ---------------------------------------------
+
+// `router()` on GlasshouseBookFactory: `cast sig "router()"`. Every Book is pinned to it,
+// so a wrong one makes every room unusable, and it cannot be changed after deploy.
+const ROUTER_SELECTOR = "0xf887ea40";
+
+async function checkFactoryRouter(routerParam) {
+  if (!routerParam || isZero(routerParam)) {
+    fail("v2: the factory's router argument is missing or zero, so no room could ever open");
+    return;
+  }
+  if (await hasCode(routerParam)) pass(`v2: the factory's router argument ${routerParam} has code`);
+  else fail(`v2: the factory's router argument ${routerParam} has NO CODE on ${chain.name}. The factory is immutable; do not deploy it.`);
+
+  let deployments = null;
+  try {
+    deployments = JSON.parse(await readFile("config/deployments.json", "utf8"));
+  } catch {
+    return; // already warned by checkFactoryAqua
+  }
+  const entry = Object.values(deployments).find((d) => d && d.chainId === Number(chainId));
+  if (entry?.v2?.router) {
+    if (routerParam.toLowerCase() === entry.v2.router.toLowerCase()) pass("v2: router argument matches config/deployments.json");
+    else fail(`v2: router argument ${routerParam} differs from config/deployments.json (${entry.v2.router})`);
+  }
+
+  const factory = process.env.V2_FACTORY || entry?.v2?.factory;
+  if (factory && !isZero(factory) && (await hasCode(factory))) {
+    const word = await rpcCall("eth_call", [{ to: factory, data: ROUTER_SELECTOR }, "latest"]);
+    const onChain = `0x${word.slice(-40)}`;
+    if (onChain.toLowerCase() !== routerParam.toLowerCase()) fail(`v2: the deployed factory's router() ${onChain} differs from the parameter ${routerParam}`);
+    else pass(`v2: deployed factory ${factory} reads router() ${onChain}`);
+  }
 }
 
 // --- run ---------------------------------------------------------------------------
@@ -126,10 +212,15 @@ if (chain.needsAqua) {
   pass("aqua is zero, as intended: signature mode, no Aqua on this chain");
 }
 
-const size = await routerSize();
-if (size === null) warn("no GlasshouseRouter artifact found. Run `npm run build` first.");
-else if (size > LIMIT) fail(`GlasshouseRouter is ${size} B, over the EIP-170 limit of ${LIMIT}`);
-else pass(`GlasshouseRouter is ${size} B, ${LIMIT - size} under the limit`);
+await checkFactoryAqua(params.aqua);
+if (chain.needsAqua) await checkFactoryRouter(params.router);
+
+for (const name of ["GlasshouseRouter", "GlasshouseBookFactory", "GlasshouseBookV2"]) {
+  const size = await artifactSize(name);
+  if (size === null) warn(`no ${name} artifact found. Run \`npm run build\` first.`);
+  else if (size > LIMIT) fail(`${name} is ${size} B, over the EIP-170 limit of ${LIMIT}`);
+  else pass(`${name} is ${size} B, ${LIMIT - size} under the limit`);
+}
 
 console.log("");
 if (failures > 0) {

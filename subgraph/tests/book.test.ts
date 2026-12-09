@@ -1,6 +1,12 @@
 // Unit tests for the parts of src/book.ts that are not transcription: the top-2 replay
 // of handleBidRevealed, and the three defects fixed in the same commit as this file.
 //
+// Since v2 these run against the v1 Book as the LEGACY ROOM. The assertions are the ones
+// this file had before rooms, unchanged; only the ids they load by gained the Book
+// address (Auction, Bid, ReserveControl) or moved to the factory (Protocol). Passing
+// them is the check that the legacy room still produces the same auction and receipt
+// data it did. The last describe block pins what rooms added to a v1 auction.
+//
 // The top-2 replay is the highest-risk code in the subgraph. It reimplements
 // GlasshouseBook.reveal() (src/book/GlasshouseBook.sol:196-206) in AssemblyScript, and
 // nothing else in the repo checks that the reimplementation agrees with the original.
@@ -33,15 +39,30 @@ import {
   BidCommitted,
   BidRevealed,
 } from "../generated/GlasshouseBook/GlasshouseBook";
-import { Auction, AuctionFilledEvent, Bid, Protocol, ReserveControl } from "../generated/schema";
+import { ForfeitClaimed, UnrevealedForfeited } from "../generated/GlasshouseBook/GlasshouseBook";
+import {
+  Auction,
+  AuctionFilledEvent,
+  AuctionSettledEvent,
+  Bid,
+  BidRevealedEvent,
+  ForfeitClaimedEvent,
+  Protocol,
+  ReserveControl,
+  Room,
+  UnrevealedForfeitedEvent,
+} from "../generated/schema";
 import {
   handleAuctionFilled,
   handleAuctionOpened,
   handleAuctionSettled,
   handleBidCommitted,
   handleBidRevealed,
+  handleForfeitClaimed,
+  handleUnrevealedForfeited,
 } from "../src/book";
-import { auctionId, bidId, newEventId } from "../src/helpers";
+import { FACTORY_ADDRESS } from "../src/constants";
+import { auctionId, bidId, newEventId, reserveControlId } from "../src/helpers";
 
 // ---- fixtures ---------------------------------------------------------------------
 
@@ -148,13 +169,14 @@ function fill(order: Bytes, taker: Address, block: i32): Bytes {
   return newEventId(event);
 }
 
+/// Returns the AuctionSettledEvent id.
 function settle(
   order: Bytes,
   winner: Address,
   clearingBps: i32,
   winnerForfeited: boolean,
   block: i32,
-): void {
+): Bytes {
   const event = changetype<AuctionSettled>(base(block));
   event.parameters.push(param("maker", ethereum.Value.fromAddress(MAKER)));
   event.parameters.push(param("orderHash", ethereum.Value.fromFixedBytes(order)));
@@ -162,14 +184,39 @@ function settle(
   event.parameters.push(param("clearingBps", uint(clearingBps)));
   event.parameters.push(param("winnerForfeited", ethereum.Value.fromBoolean(winnerForfeited)));
   handleAuctionSettled(event);
+  return newEventId(event);
+}
+
+/// v1's ForfeitClaimed has no bidder; the mapping joins it through settledWinner.
+function claimForfeit(order: Bytes, amount: i32, block: i32): Bytes {
+  const event = changetype<ForfeitClaimed>(base(block));
+  event.parameters.push(param("maker", ethereum.Value.fromAddress(MAKER)));
+  event.parameters.push(param("orderHash", ethereum.Value.fromFixedBytes(order)));
+  event.parameters.push(param("amount", uint(amount)));
+  handleForfeitClaimed(event);
+  return newEventId(event);
+}
+
+function claimUnrevealed(order: Bytes, bidder: Address, amount: i32, block: i32): Bytes {
+  const event = changetype<UnrevealedForfeited>(base(block));
+  event.parameters.push(param("maker", ethereum.Value.fromAddress(MAKER)));
+  event.parameters.push(param("orderHash", ethereum.Value.fromFixedBytes(order)));
+  event.parameters.push(param("bidder", ethereum.Value.fromAddress(bidder)));
+  event.parameters.push(param("amount", uint(amount)));
+  handleUnrevealedForfeited(event);
+  return newEventId(event);
 }
 
 function auctionOf(order: Bytes): Auction {
-  return Auction.load(auctionId(MAKER, order))!;
+  return Auction.load(auctionId(BOOK, MAKER, order))!;
 }
 
 function bidOf(order: Bytes, bidder: Address): Bid {
-  return Bid.load(bidId(auctionId(MAKER, order), bidder))!;
+  return Bid.load(bidId(auctionId(BOOK, MAKER, order), bidder))!;
+}
+
+function reserveControl(): ReserveControl {
+  return ReserveControl.load(reserveControlId(BOOK, MAKER))!;
 }
 
 // ---- the top-2 replay --------------------------------------------------------------
@@ -446,7 +493,7 @@ describe("Protocol unique-role counters", () => {
     open(ORDER, 50, 500);
     commit(ORDER, MAKER, 0, 1010);
 
-    const protocol = Protocol.load(BOOK)!;
+    const protocol = Protocol.load(FACTORY_ADDRESS)!;
     assert.i32Equals(1, protocol.cumulativeUniqueUsers); // one address
     assert.i32Equals(1, protocol.cumulativeUniqueMakers);
     assert.i32Equals(1, protocol.cumulativeUniqueBidders);
@@ -457,7 +504,7 @@ describe("Protocol unique-role counters", () => {
     commit(ORDER, BIDDER_A, 0, 1010);
     openBy(BIDDER_A, ORDER_2, 50, 500);
 
-    const protocol = Protocol.load(BOOK)!;
+    const protocol = Protocol.load(FACTORY_ADDRESS)!;
     assert.i32Equals(2, protocol.cumulativeUniqueUsers); // MAKER and BIDDER_A
     assert.i32Equals(2, protocol.cumulativeUniqueMakers);
     assert.i32Equals(1, protocol.cumulativeUniqueBidders);
@@ -470,7 +517,7 @@ describe("Protocol unique-role counters", () => {
     commit(ORDER_2, BIDDER_A, 0, 1011);
     reveal(ORDER, BIDDER_A, 100, 1040);
 
-    const protocol = Protocol.load(BOOK)!;
+    const protocol = Protocol.load(FACTORY_ADDRESS)!;
     assert.i32Equals(2, protocol.cumulativeUniqueUsers);
     assert.i32Equals(1, protocol.cumulativeUniqueMakers);
     assert.i32Equals(1, protocol.cumulativeUniqueBidders);
@@ -492,7 +539,7 @@ describe("ReserveControl.minBestBps", () => {
     reveal(ORDER, BIDDER_A, 300, 1040);
     settle(ORDER, BIDDER_A, 0, false, 1080);
 
-    const afterFirst = ReserveControl.load(MAKER)!;
+    const afterFirst = reserveControl();
     assert.booleanEquals(true, afterFirst.hasWinnerSeen);
     assert.i32Equals(300, afterFirst.minBestBps);
     assert.i32Equals(300, afterFirst.maxBestBps);
@@ -502,14 +549,14 @@ describe("ReserveControl.minBestBps", () => {
     reveal(ORDER_2, BIDDER_B, 0, 1040);
     settle(ORDER_2, BIDDER_B, 0, false, 1080);
 
-    assert.i32Equals(0, ReserveControl.load(MAKER)!.minBestBps);
+    assert.i32Equals(0, reserveControl().minBestBps);
 
     open(ORDER_3, 0, 500);
     commit(ORDER_3, BIDDER_C, 0, 1010);
     reveal(ORDER_3, BIDDER_C, 100, 1040);
     settle(ORDER_3, BIDDER_C, 0, false, 1080);
 
-    const control = ReserveControl.load(MAKER)!;
+    const control = reserveControl();
     assert.i32Equals(0, control.minBestBps); // not 100
     assert.i32Equals(300, control.maxBestBps);
     assert.i32Equals(3, control.settledAuctions);
@@ -521,7 +568,7 @@ describe("ReserveControl.minBestBps", () => {
     commit(ORDER, BIDDER_A, 0, 1010);
     settle(ORDER, Address.zero(), 0, false, 1080);
 
-    const control = ReserveControl.load(MAKER)!;
+    const control = reserveControl();
     assert.booleanEquals(false, control.hasWinnerSeen);
     assert.i32Equals(1, control.settledAuctions);
     assert.i32Equals(1, control.settledEmpty);
@@ -553,5 +600,118 @@ describe("handleAuctionOpened", () => {
     assert.stringEquals("ADVOCATED", a.parameterSet);
     assert.booleanEquals(false, a.fillByWinner);
     assert.assertTrue(a.bestBidder === null);
+  });
+});
+
+// ---- what rooms added to a v1 auction -----------------------------------------------
+
+describe("the legacy room", () => {
+  beforeEach(() => {
+    clearStore();
+  });
+
+  // The v1 Book has no RoomCreated, so its Room is made on its first AuctionOpened, and
+  // made once.
+  test("is registered on the first AuctionOpened, once, as legacy and public", () => {
+    open(ORDER, 50, 500);
+    open(ORDER_2, 50, 500);
+
+    const room = Room.load(BOOK)!;
+    assert.booleanEquals(true, room.isLegacy);
+    assert.booleanEquals(true, room.isPublic);
+    assert.stringEquals("Glasshouse v1", room.name);
+    assert.bigIntEquals(BigInt.fromI32(50965408), room.createdAtBlock);
+    assert.assertTrue(room.factory === null);
+    assert.assertTrue(room.creator === null);
+    assert.assertTrue(room.aqua === null);
+    assert.i32Equals(2, room.auctionCount);
+
+    const protocol = Protocol.load(FACTORY_ADDRESS)!;
+    assert.i32Equals(1, protocol.cumulativeRoomCount);
+    assert.i32Equals(2, protocol.cumulativeAuctionCount);
+
+    // Book address ++ the Book's own key, and auction id ++ bidder.
+    const a = auctionOf(ORDER);
+    assert.i32Equals(52, a.id.length);
+    assert.bytesEquals(BOOK, a.room);
+    assert.i32Equals(72, bidId(a.id, BIDDER_A).length);
+  });
+
+  // Every v2 field on a v1 auction is a fact about v1, not a default that could be
+  // mistaken for data: no maker bond, no timelock, no queue, self-reveal only.
+  test("a v1 auction carries v1's facts in every v2 field", () => {
+    open(ORDER, 50, 500);
+    commit(ORDER, BIDDER_A, 0, 1010);
+    commit(ORDER, BIDDER_B, 1, 1011);
+    reveal(ORDER, BIDDER_A, 300, 1040);
+    const settledId = settle(ORDER, BIDDER_A, 50, false, 1080);
+
+    const a = auctionOf(ORDER);
+    assert.bigIntEquals(BigInt.zero(), a.makerBond);
+    assert.assertTrue(a.offerToken === null);
+    assert.bigIntEquals(BigInt.zero(), a.minOffer);
+    assert.bigIntEquals(BigInt.zero(), a.tlockRound);
+    assert.bigIntEquals(BigInt.zero(), a.queueIndex);
+    assert.bytesEquals(MAKER, a.openedBy);
+    assert.assertTrue(a.openTip === null);
+    assert.booleanEquals(false, a.makerDefaulted);
+    assert.assertTrue(a.makerBondStatus === null);
+    // v1's settle emits no makerDefaulted, so the second self-test is not claimed.
+    // (A nullable Boolean's generated getter reads null as false, so test the raw value.)
+    assert.assertTrue(a.get("makerDefaultMatchesEvidence") === null);
+    assert.booleanEquals(true, a.settlementMatchesDerivation);
+    assert.booleanEquals(false, AuctionSettledEvent.load(settledId)!.makerDefaulted);
+
+    const bid = bidOf(ORDER, BIDDER_A);
+    assert.assertTrue(bid.ciphertext === null);
+    assert.bytesEquals(BIDDER_A, bid.revealedBy!);
+    assert.assertTrue(bidOf(ORDER, BIDDER_B).revealedBy === null);
+
+    const control = reserveControl();
+    assert.bytesEquals(BOOK, control.room);
+    assert.i32Equals(1, control.settledAuctions);
+  });
+
+  test("a v1 reveal records the bidder as actor and revealedBy, and is a self-reveal", () => {
+    open(ORDER, 50, 500);
+    commit(ORDER, BIDDER_A, 0, 1010);
+    const event = changetype<BidRevealed>(base(1040));
+    event.parameters.push(param("maker", ethereum.Value.fromAddress(MAKER)));
+    event.parameters.push(param("orderHash", ethereum.Value.fromFixedBytes(ORDER)));
+    event.parameters.push(param("bidder", ethereum.Value.fromAddress(BIDDER_A)));
+    event.parameters.push(param("bps", uint(200)));
+    event.parameters.push(param("bond", uint(0)));
+    handleBidRevealed(event);
+
+    const record = BidRevealedEvent.load(newEventId(event))!;
+    assert.bytesEquals(BIDDER_A, record.actor);
+    assert.bytesEquals(BIDDER_A, record.revealedBy);
+    assert.booleanEquals(true, record.selfRevealed);
+  });
+
+  // The two claims whose v2 events changed shape. v1's must resolve exactly as before:
+  // the forfeit joined through settledWinner, the unrevealed bond to the maker.
+  test("a v1 forfeit joins the winner's bid, and an unrevealed bond goes to the maker", () => {
+    open(ORDER, 50, 500);
+    commit(ORDER, BIDDER_A, 0, 1010);
+    commit(ORDER, BIDDER_B, 1, 1011);
+    commit(ORDER, BIDDER_C, 2, 1012);
+    reveal(ORDER, BIDDER_A, 300, 1040);
+    reveal(ORDER, BIDDER_B, 100, 1041);
+    fill(ORDER, BIDDER_B, 1080); // someone else filled, after the window
+    settle(ORDER, BIDDER_A, 100, true, 1081);
+
+    const forfeitId = claimForfeit(ORDER, 0, 1082);
+    assert.stringEquals("FORFEITED_TO_MAKER", bidOf(ORDER, BIDDER_A).bondStatus);
+    assert.bytesEquals(
+      bidId(auctionId(BOOK, MAKER, ORDER), BIDDER_A),
+      ForfeitClaimedEvent.load(forfeitId)!.bid,
+    );
+    assert.booleanEquals(true, auctionOf(ORDER).forfeitClaimed);
+
+    const unrevealedId = claimUnrevealed(ORDER, BIDDER_C, 0, 1083);
+    assert.stringEquals("UNREVEALED_FORFEITED", bidOf(ORDER, BIDDER_C).bondStatus);
+    assert.bytesEquals(MAKER, UnrevealedForfeitedEvent.load(unrevealedId)!.recipient);
+    assert.i32Equals(1, auctionOf(ORDER).unrevealedForfeitedCount);
   });
 });

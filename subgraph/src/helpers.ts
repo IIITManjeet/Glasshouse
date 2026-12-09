@@ -7,12 +7,15 @@ import {
   Auction,
   Protocol,
   ReserveControl,
+  Room,
   Token,
   UsageMetricsDailySnapshot,
 } from "../generated/schema";
 
 import {
   CompetitionClass,
+  FACTORY_ADDRESS,
+  LEGACY_ROOM_NAME,
   METHODOLOGY_VERSION,
   Network,
   PROTOCOL_NAME,
@@ -25,19 +28,31 @@ import {
 } from "./constants";
 import { provenanceOf } from "./provenance";
 
-// ---- ids (design section 3.2) ----------------------------------------------------
+// ---- ids (subgraph-design-v2.md section 3) ----------------------------------------
 
-/// keccak256(abi.encodePacked(maker, orderHash)); identical to GlasshouseBook.key()
-/// (src/book/GlasshouseBook.sol:102-104), so a reader can paste a `cast call
-/// key(address,bytes32)` result straight into a GraphQL query.
-export function auctionId(maker: Address, orderHash: Bytes): Bytes {
-  return Bytes.fromByteArray(crypto.keccak256(maker.concat(orderHash)));
+/// The Room id: the Book address, as is.
+export function roomId(book: Address): Bytes {
+  return book;
 }
 
-/// auction id ++ bidder, 52 bytes. One Bid per (auction, bidder), which is the
+/// Book ++ keccak256(abi.encodePacked(maker, orderHash)), 52 bytes. The key alone is
+/// unique per Book, not per chain: the same shipped order can be auctioned once per room
+/// (v2.md F-v2-3). The last 32 bytes are still the Book's own key() on either version
+/// (src/book/GlasshouseBook.sol:102-104, GlasshouseBookV2.sol:138), so a `cast call
+/// key(address,bytes32)` result with the Book address in front is a GraphQL id.
+export function auctionId(book: Address, maker: Address, orderHash: Bytes): Bytes {
+  return roomId(book).concat(Bytes.fromByteArray(crypto.keccak256(maker.concat(orderHash))));
+}
+
+/// auction id ++ bidder, 72 bytes. One Bid per (auction, bidder), which is the
 /// contract's own cardinality (src/book/GlasshouseBook.sol:63).
 export function bidId(auction: Bytes, bidder: Bytes): Bytes {
   return auction.concat(bidder);
+}
+
+/// Book ++ maker, 40 bytes. Reserves are set per room, so the control is too.
+export function reserveControlId(book: Address, maker: Address): Bytes {
+  return roomId(book).concat(maker);
 }
 
 /// tx hash ++ logIndex.
@@ -69,10 +84,12 @@ export class AccountResult {
   }
 }
 
-export function getOrCreateProtocol(address: Address, block: ethereum.Block): Protocol {
-  let protocol = Protocol.load(address);
+/// The singleton, keyed by the factory whichever Book's event is being handled. Keyed by
+/// `event.address`, as it was, the template would create one Protocol per room.
+export function getOrCreateProtocol(block: ethereum.Block): Protocol {
+  let protocol = Protocol.load(FACTORY_ADDRESS);
   if (protocol === null) {
-    protocol = new Protocol(address);
+    protocol = new Protocol(FACTORY_ADDRESS);
     protocol.name = PROTOCOL_NAME;
     protocol.slug = PROTOCOL_SLUG;
     protocol.schemaVersion = SCHEMA_VERSION;
@@ -81,6 +98,7 @@ export function getOrCreateProtocol(address: Address, block: ethereum.Block): Pr
     protocol.network = Network.BASE;
     protocol.type = ProtocolType.GENERIC;
     protocol.startBlock = START_BLOCK;
+    protocol.cumulativeRoomCount = 0;
     protocol.cumulativeAuctionCount = 0;
     protocol.cumulativeCommitCount = 0;
     protocol.cumulativeRevealCount = 0;
@@ -110,6 +128,9 @@ export function getOrCreateAccount(address: Address, block: ethereum.Block): Acc
     account.fillsRecorded = 0;
     account.forfeits = 0;
     account.unrevealedForfeits = 0;
+    account.roomsCreated = 0;
+    account.makerDefaults = 0;
+    account.revealsForOthers = 0;
     account.firstSeenBlock = block.number;
   }
   account.lastSeenBlock = block.number;
@@ -169,10 +190,16 @@ export function getOrCreateToken(address: Address): Token {
   return token as Token;
 }
 
-export function getOrCreateReserveControl(maker: Address, block: ethereum.Block): ReserveControl {
-  let control = ReserveControl.load(maker);
+export function getOrCreateReserveControl(
+  book: Address,
+  maker: Address,
+  block: ethereum.Block,
+): ReserveControl {
+  const id = reserveControlId(book, maker);
+  let control = ReserveControl.load(id);
   if (control === null) {
-    control = new ReserveControl(maker);
+    control = new ReserveControl(id);
+    control.room = roomId(book);
     control.maker = maker;
     control.settledAuctions = 0;
     control.settledEmpty = 0;
@@ -189,6 +216,43 @@ export function getOrCreateReserveControl(maker: Address, block: ethereum.Block)
     control.lastUpdateBlock = block.number;
   }
   return control as ReserveControl;
+}
+
+// ---- rooms -------------------------------------------------------------------------
+
+/// The Room for `book`, creating it as the LEGACY room if it does not exist.
+///
+/// Only the v1 handlers may reach the create branch. A v2 Book's Room is always saved by
+/// handleRoomCreated before the template that indexes it exists, so a v2 handler uses
+/// `loadRoom` instead and fails loudly on a miss. The v1 Book has no RoomCreated at all,
+/// so its Room is made here, on its first AuctionOpened (v2.md 6.1), and counted in
+/// Protocol.cumulativeRoomCount like any other. The caller saves the protocol.
+export function getOrCreateRoom(book: Address, protocol: Protocol): Room {
+  let room = Room.load(roomId(book));
+  if (room !== null) {
+    return room as Room;
+  }
+  room = new Room(roomId(book));
+  room.protocol = protocol.id;
+  // factory, creator, aqua, createdAtTimestamp and createdTx stay null: the v1 Book was
+  // deployed by Ignition, not by a factory, and emitted nothing at deployment.
+  room.inviteRoot = Bytes.fromHexString(
+    "0x0000000000000000000000000000000000000000000000000000000000000000",
+  );
+  room.name = LEGACY_ROOM_NAME;
+  room.isPublic = true;
+  room.isLegacy = true;
+  room.createdAtBlock = START_BLOCK; // the v1 Book's deploy block, a known fact
+  room.auctionCount = 0;
+  room.save();
+  protocol.cumulativeRoomCount = protocol.cumulativeRoomCount + 1;
+  return room as Room;
+}
+
+/// A v2 room, which handleRoomCreated must already have saved. Null means a template was
+/// instantiated without its Room, which the mapping never does; the caller logs critical.
+export function loadRoom(book: Address): Room | null {
+  return Room.load(roomId(book));
 }
 
 // ---- usage (Messari common conventions, counts only) ------------------------------

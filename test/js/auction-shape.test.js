@@ -65,6 +65,78 @@ test("the snapshot carries every field the page reads", () => {
   }
 });
 
+/**
+ * THE BOOK FIELD.
+ *
+ * With rooms, (maker, orderHash) no longer names an auction: the same order can be
+ * auctioned once per room (v2.md 6.2), and BidPanel's placeBid would sign against whichever
+ * Book the page happens to be configured for. So every record carries the Book it ran in.
+ *
+ * Asserted here for the two producers that live in scripts/: the snapshot builder and the
+ * verifier's rebuild(). The chain path (web/lib/chain.ts fromChain) and the simulator join
+ * REQUIRED with `book` when the site moves to rooms (v2.md Phase 6); until then they read
+ * one Book and the field would be a constant.
+ */
+const ROOM_A = "0x00000000000000000000000000000000000000a1";
+const V1_BOOK = "0xc4ea91fe700918220423ac307c6b1c59650ffbfe";
+const MAKER = "0xeebf737f92c8f0d9070f35a7d9baf416923becdf";
+const HASH = "0x" + "11".repeat(32);
+const opened = (address, extra = {}) => ({
+  eventName: "AuctionOpened",
+  address,
+  blockNumber: 100n,
+  logIndex: 0,
+  args: {
+    maker: MAKER, orderHash: HASH, router: MAKER, tokenIn: MAKER, commitEnd: 130n, revealEnd: 160n,
+    exclusiveBlocks: 15n, reserveBps: 50, maxBps: 500, bond: 0n, ...extra,
+  },
+});
+
+test("the snapshot builder keeps one record per Book, each carrying its book", async () => {
+  const { foldAuctions, snapshotRooms } = await import("../../scripts/make-snapshot.mjs");
+  const decoded = [
+    opened(V1_BOOK),
+    opened(ROOM_A, { makerBond: 5n, offerToken: MAKER, minOffer: 1n, tlockRound: 1n }),
+    // A queue event names no auction, and must not become one.
+    { eventName: "RoundsEnqueued", address: ROOM_A, blockNumber: 90n, logIndex: 0, args: { maker: MAKER, fromIndex: 0n, count: 1n } },
+  ];
+  const list = foldAuctions(decoded, { manifests: [] });
+  assert.equal(list.length, 2, "same (maker, orderHash) in two rooms is two auctions");
+  assert.deepEqual(list.map((a) => a.book).sort(), [ROOM_A, V1_BOOK]);
+  for (const a of list) for (const key of [...REQUIRED, "book"]) assert.ok(key in a, `"${key}" missing`);
+
+  const rooms = snapshotRooms(
+    [{ book: ROOM_A, name: "Glasshouse", inviteRoot: "0x" + "0".repeat(64), createdAtBlock: 90 }],
+    V1_BOOK,
+    50965408,
+  );
+  assert.equal(rooms[0].isLegacy, true, "the legacy room first");
+  assert.equal(rooms[0].book, V1_BOOK);
+  assert.equal(rooms[1].isPublic, true);
+});
+
+test("a round number is looked up only in its own Book's manifest", async () => {
+  const { roundOf } = await import("../../scripts/make-snapshot.mjs");
+  const manifests = [{ book: V1_BOOK, rounds: [{ round: 7, orderHash: HASH }] }];
+  assert.equal(roundOf(V1_BOOK, HASH, manifests), 7);
+  assert.equal(roundOf(ROOM_A, HASH, manifests), null, "an order in another room is not that Book's round");
+});
+
+test("the verifier's rebuild carries book on every record", async () => {
+  const { rebuild } = await import("../../scripts/verify-run.mjs");
+  const list = rebuild([opened(V1_BOOK), opened(ROOM_A, { makerBond: 0n, offerToken: MAKER, minOffer: 0n, tlockRound: 0n })]);
+  assert.deepEqual(list.map((a) => a.book).sort(), [ROOM_A, V1_BOOK]);
+});
+
+test("a snapshot that lists rooms carries book on every auction", () => {
+  // The checked-in snapshot predates rooms until it is regenerated; once it carries
+  // `rooms`, every auction must name one of them.
+  const snap = loadSnapshot();
+  if (!snap.rooms) return;
+  const books = new Set(snap.rooms.map((r) => r.book.toLowerCase()));
+  for (const a of snap.auctions) assert.ok(books.has(a.book), `auction ${a.orderHash} names no listed room`);
+});
+
 test("decodeAuction returns the struct fields, and NOT the ones only a caller can know", () => {
   // 16 static words, taken from a real mainnet response for the first auction ever opened.
   const words = [

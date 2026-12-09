@@ -1,15 +1,29 @@
-import { BigInt } from "@graphprotocol/graph-ts";
+import { Address, BigInt } from "@graphprotocol/graph-ts";
 
 // Protocol record constants (docs/design/subgraph-design.md section 3).
 export const PROTOCOL_NAME = "Glasshouse";
 export const PROTOCOL_SLUG = "glasshouse";
-export const SCHEMA_VERSION = "0.5.0";
-export const SUBGRAPH_VERSION = "0.5.0"; // keep in step with subgraph/package.json "version"
-export const METHODOLOGY_VERSION = "0.5.0"; // bump when section 6 or 7 of the design changes
+// 2.0.0: rooms. Auction, Bid and ReserveControl ids gained the Book address, which is a
+// breaking change for every consumer that builds an id (subgraph-design-v2.md).
+export const SCHEMA_VERSION = "2.0.0";
+export const SUBGRAPH_VERSION = "2.0.0"; // keep in step with subgraph/package.json "version"
+// 0.6.0: ReserveControl is per maker per room, so the reserve window (section 7) is too.
+export const METHODOLOGY_VERSION = "0.6.0"; // bump when section 6 or 7 of the design changes
 
-// GlasshouseBook deploy block on Base mainnet, from
-// ignition/deployments/chain-8453/journal.jsonl. Also the manifest startBlock.
+// GlasshouseBook (v1, the legacy room) deploy block on Base mainnet, from
+// ignition/deployments/chain-8453/journal.jsonl. Also its manifest startBlock, and the
+// earliest block this subgraph indexes, so it stays Protocol.startBlock.
 export const START_BLOCK = BigInt.fromI32(50965408);
+
+// PLACEHOLDER until Phase 2 deploys GlasshouseBookFactory (docs/design/v2.md section 9).
+// Must equal the factory data source's `source.address` in subgraph.yaml: it is the
+// Protocol id, and the v1 handlers have no other way to learn it. The zero address is
+// deliberate, so that a build with the placeholder left in cannot be mistaken for a
+// real deployment.
+export const FACTORY_ADDRESS = Address.fromString("0x0000000000000000000000000000000000000000");
+
+// The legacy room. It emits no RoomCreated, so its label is ours, not the chain's.
+export const LEGACY_ROOM_NAME = "Glasshouse v1";
 
 export const SECONDS_PER_DAY = 86400;
 
@@ -52,6 +66,18 @@ export namespace BondStatus {
   export const UNREVEALED_FORFEITED = "UNREVEALED_FORFEITED";
 }
 
+export namespace MakerBondStatus {
+  export const HELD = "HELD";
+  export const RETURNED = "RETURNED";
+  export const SLASHED_TO_WINNER = "SLASHED_TO_WINNER";
+}
+
+export namespace QueuedRoundStatus {
+  export const QUEUED = "QUEUED";
+  export const OPENED = "OPENED";
+  export const WITHDRAWN = "WITHDRAWN";
+}
+
 export namespace Provenance {
   export const TEAM = "TEAM";
   export const INVITED = "INVITED";
@@ -67,6 +93,12 @@ export namespace EventKind {
   export const BOND_CLAIMED = "BOND_CLAIMED";
   export const FORFEIT_CLAIMED = "FORFEIT_CLAIMED";
   export const UNREVEALED_FORFEITED = "UNREVEALED_FORFEITED";
+  export const MAKER_DEFAULTED = "MAKER_DEFAULTED";
+  export const MAKER_BOND_CLAIMED = "MAKER_BOND_CLAIMED";
+  export const QUEUED_ROUND_OPENED = "QUEUED_ROUND_OPENED";
+  export const ROOM_CREATED = "ROOM_CREATED";
+  export const ROUNDS_ENQUEUED = "ROUNDS_ENQUEUED";
+  export const QUEUED_ROUND_WITHDRAWN = "QUEUED_ROUND_WITHDRAWN";
 }
 
 // ---- parameter sets -------------------------------------------------------------

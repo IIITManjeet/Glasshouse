@@ -4,6 +4,11 @@ optimizer      = true
 optimizer_runs = 700
 via_ir         = true
 src            = "src"
+# Forge's own folder, not Hardhat's artifacts/. Hardhat deletes every folder in artifacts/
+# it did not write, on every compile, including one that compiles nothing; the I-10 router
+# pin in test/GlasshouseBookV2.t.sol reads Forge's artifact from here, and under the Hardhat
+# runner it was gone before the test ran. `npm run test:solidity` runs `forge build` first.
+out            = "out"
 test           = "test"
 
 # Narrow on purpose: the ONLY writable path is ./config, which is where
@@ -12,7 +17,7 @@ test           = "test"
 # the router's own artifact, for the I-10 pin in test/GlasshouseBookV2.t.sol.
 fs_permissions = [
     { access = "read-write", path = "./config" },
-    { access = "read", path = "./artifacts/GlasshouseRouter.sol" },
+    { access = "read", path = "./out/GlasshouseRouter.sol" },
 ]
 
 [fmt]

@@ -14,7 +14,10 @@ import { XYCSwap } from "@1inch/swap-vm/src/instructions/XYCSwap.sol";
 
 import { GlasshouseAuction } from "../../src/instructions/GlasshouseAuction.sol";
 import { GlasshouseBook } from "../../src/book/GlasshouseBook.sol";
+import { GlasshouseBookV2 } from "../../src/book/GlasshouseBookV2.sol";
+import { GlasshouseBookFactory } from "../../src/book/GlasshouseBookFactory.sol";
 import { GlasshouseRouter } from "../../src/routers/GlasshouseRouter.sol";
+import { OpenParams } from "../../src/interfaces/IGlasshouseBookV2.sol";
 
 interface IWETH is IERC20 {
     function deposit() external payable;
@@ -36,6 +39,17 @@ interface IWETH is IERC20 {
 ///
 ///         Run:
 ///           forge test --match-contract LiveFillPreflight -vv
+///
+///         v2 (`scripts/run-live-fill.ts` with LIVE_BOOK=v2): the same order shape at the
+///         same LIVE_ROUND, built for the v2 public room instead of the v1 Book, opened with
+///         the house maker bond and a timelock round, its bids opened by a third party with
+///         `revealFor`, the offer checked in the winner's window, then filled. The room is
+///         `config/deployments.json` `base.v2.publicRoom`; until that is deployed, the test
+///         deploys a room through the factory exactly as the Ignition module does, which
+///         proves the run but not the address. Once the room is known (deployed, or
+///         `LIVE_V2_BOOK` naming one on a local fork), the order is written to
+///         `config/live-fill-v2.json` (or `.fork.json`, gitignored) for the runner to read,
+///         because a v2 order names its room and cannot be pasted before the room exists.
 contract LiveFillPreflightTest is Test {
     // --- the real deployment ----------------------------------------------------
     address internal constant AQUA = 0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a;
@@ -167,6 +181,11 @@ contract LiveFillPreflightTest is Test {
     ///      in a byte nobody noticed.
     function _order() internal pure returns (ISwapVM.Order memory) {
         return _orderForRound(LIVE_ROUND);
+    }
+
+    /// @dev The v2 house maker bond, from the one place it is set (D-v2-12).
+    function _makerBond() internal view returns (uint128) {
+        return uint128(vm.parseJsonUint(vm.readFile("config/auction.json"), ".publicRoom.makerBondWei"));
     }
 
     function _takerData(address to) internal pure returns (bytes memory) {
@@ -328,6 +347,12 @@ contract LiveFillPreflightTest is Test {
 
     /// @dev The live order, with a round counter in the hook data the Book ignores.
     function _orderForRound(uint32 round) internal pure returns (ISwapVM.Order memory) {
+        return _orderFor(BOOK, round);
+    }
+
+    /// @dev The one generator, for any Book: the Book is in the order twice (the gate's
+    ///      argument and the hook target), so a v1 order cannot be auctioned on a v2 room.
+    function _orderFor(address book_, uint32 round) internal pure returns (ISwapVM.Order memory) {
         return MakerTraitsLib.build(
             MakerTraitsLib.Args({
                 maker: MAKER,
@@ -343,13 +368,13 @@ contract LiveFillPreflightTest is Test {
                 hasPostTransferOutHook: false,
                 preTransferInTarget: address(0),
                 preTransferInData: "",
-                postTransferInTarget: BOOK,
+                postTransferInTarget: book_,
                 postTransferInData: abi.encodePacked(round),
                 preTransferOutTarget: address(0),
                 preTransferOutData: "",
                 postTransferOutTarget: address(0),
                 postTransferOutData: "",
-                program: bytes.concat(GlasshouseAuction.build(BOOK, MAX_BPS), XYCSwap.build())
+                program: bytes.concat(GlasshouseAuction.build(book_, MAX_BPS), XYCSwap.build())
             })
         );
     }
@@ -427,5 +452,155 @@ contract LiveFillPreflightTest is Test {
         vm.expectRevert();
         router.swap(order, SWAP_AMOUNT, _takerData(rival));
         vm.stopPrank();
+    }
+
+    // --- v2: the public room, bonded maker, timelock ------------------------------
+
+    /// @dev The room the v2 live run targets, and where its order is written. A room this
+    ///      test deployed itself has a throwaway address, so nothing is written for it.
+    function _v2Room() internal returns (GlasshouseBookV2 room, string memory out) {
+        address forkRoom = vm.envOr("LIVE_V2_BOOK", address(0));
+        if (forkRoom != address(0)) {
+            require(forkRoom.code.length > 0, "LIVE_V2_BOOK has no code here: point BASE_RPC_URL at the fork that deployed it");
+            return (GlasshouseBookV2(forkRoom), "config/live-fill-v2.fork.json");
+        }
+        address recorded = vm.parseJsonAddress(vm.readFile("config/deployments.json"), ".base.v2.publicRoom");
+        if (recorded != address(0)) {
+            require(recorded.code.length > 0, "config/deployments.json names a v2 room with no code on Base");
+            return (GlasshouseBookV2(recorded), "config/live-fill-v2.json");
+        }
+        GlasshouseBookFactory factory = new GlasshouseBookFactory(AQUA, ROUTER);
+        room = GlasshouseBookV2(factory.create(bytes32(0), "Glasshouse"));
+        console.log("   v2 room not deployed yet: proving the run on a room created here, %s", address(room));
+    }
+
+    /// @dev The whole v2 live run against real Base state: ship through the real Aqua to the
+    ///      live router, open bonded with a timelock round, two sealed bids opened by a third
+    ///      party, the offer check passing in the window, the winner's fill, settle, and the
+    ///      maker bond back to the maker.
+    function test_PreflightV2_TheLiveRunFills() public onlyForked {
+        (GlasshouseBookV2 room, string memory out) = _v2Room();
+        ISwapVM.Order memory order = _orderFor(address(room), LIVE_ROUND);
+        uint128 makerBond = _makerBond();
+        address keeper = makeAddr("keeper");
+        bytes32[] memory noProof = new bytes32[](0);
+
+        address[] memory tokens = new address[](2);
+        tokens[0] = WETH;
+        tokens[1] = USDC;
+        uint256[] memory amounts = new uint256[](2);
+        amounts[0] = BALANCE_WETH;
+        amounts[1] = BALANCE_USDC;
+        vm.prank(MAKER);
+        bytes32 orderHash = IAqua(AQUA).ship(ROUTER, abi.encode(order), tokens, amounts);
+        assertEq(orderHash, router.hash(order), "strategy hash must equal the order hash");
+
+        // F-v2-5: the maker bond leaves the maker's WETH through the room.
+        vm.deal(MAKER, 1 ether);
+        vm.startPrank(MAKER);
+        IWETH(WETH).deposit{ value: makerBond }();
+        IERC20(WETH).approve(address(room), makerBond);
+        uint256 makerWethBeforeOpen = IERC20(WETH).balanceOf(MAKER);
+        // tlockRound: any non-zero round. The Book records it and checks only the
+        // ciphertext length (§3.4); the runner computes the real one by §4.3 and seals to it.
+        room.open(orderHash, _v2Params(makerBond), noProof);
+        vm.stopPrank();
+        assertEq(makerWethBeforeOpen - IERC20(WETH).balanceOf(MAKER), makerBond, "maker bond pulled at open");
+
+        GlasshouseBookV2.Auction memory a = room.auctions(MAKER, orderHash);
+        // §4.4: the salt carries the bid in its top three bytes.
+        bytes32 saltW = bytes32((uint256(WINNING_BID) << 232) | (uint256(keccak256("winner, 29 random bytes")) >> 24));
+        bytes32 saltR = bytes32((uint256(RIVAL_BID) << 232) | (uint256(keccak256("rival, 29 random bytes")) >> 24));
+        bytes32 cw = room.commitmentFor(winner, WINNING_BID, saltW);
+        bytes32 cr = room.commitmentFor(rival, RIVAL_BID, saltR);
+        vm.prank(winner);
+        room.commit(MAKER, orderHash, cw, _standInCiphertext(saltW), noProof);
+        vm.prank(rival);
+        room.commit(MAKER, orderHash, cr, _standInCiphertext(saltR), noProof);
+
+        // Anyone can reveal: the keeper opens both bids once the commit phase is over.
+        vm.roll(uint256(a.commitEnd) + 1);
+        vm.startPrank(keeper);
+        room.revealFor(MAKER, orderHash, winner, WINNING_BID, saltW);
+        room.revealFor(MAKER, orderHash, rival, RIVAL_BID, saltR);
+        vm.stopPrank();
+
+        vm.roll(uint256(a.revealEnd) + 1);
+        assertEq(room.outcome(MAKER, orderHash).winner, winner, "highest bid wins");
+        assertEq(room.outcome(MAKER, orderHash).clearingBps, RIVAL_BID, "pays the second bid");
+
+        // The offer is there: shipped, declared, held and approved. A passing check is silent.
+        vm.recordLogs();
+        vm.prank(keeper);
+        room.checkOffer(MAKER, orderHash);
+        assertEq(vm.getRecordedLogs().length, 0, "a passing offer check emits nothing");
+        assertFalse(room.auctions(MAKER, orderHash).makerDefaulted, "the maker did not default");
+
+        vm.prank(winner);
+        (uint256 amountIn, uint256 amountOut,) = router.swap(order, SWAP_AMOUNT, _takerData(winner));
+        assertEq(amountIn, SWAP_AMOUNT, "exact-in");
+        assertEq(room.auctions(MAKER, orderHash).filledBy, winner, "fill recorded against the winner");
+
+        vm.roll(uint256(a.revealEnd) + EXCLUSIVE_BLOCKS + 1);
+        room.settle(MAKER, orderHash);
+        vm.prank(MAKER);
+        room.claimMakerBond(MAKER, orderHash);
+        assertEq(IERC20(WETH).balanceOf(MAKER), makerWethBeforeOpen + amountIn, "maker bond back, plus the fill's WETH");
+
+        console.log("");
+        console.log("   v2 LIVE RUN PREFLIGHT - room %s", address(room));
+        console.log("   orderHash    %s", vm.toString(orderHash));
+        console.log("   WETH in      %s", amountIn);
+        console.log("   USDC out     %s", amountOut);
+        console.log("   maker bond   %s wei, pulled at open and returned", uint256(makerBond));
+
+        if (bytes(out).length != 0) _writeV2Order(out, address(room), order, orderHash, amountOut);
+    }
+
+    function _v2Params(uint128 makerBond) internal pure returns (OpenParams memory) {
+        return OpenParams({
+            router: ROUTER,
+            commitBlocks: COMMIT_BLOCKS,
+            revealBlocks: REVEAL_BLOCKS,
+            tokenIn: WETH,
+            exclusiveBlocks: EXCLUSIVE_BLOCKS,
+            reserveBps: RESERVE_BPS,
+            maxBps: MAX_BPS,
+            bond: 0,
+            makerBond: makerBond,
+            offerToken: USDC,
+            tlockRound: 40_000_000,
+            minOffer: uint128(BALANCE_USDC)
+        });
+    }
+
+    /// @dev What scripts/run-live-fill.ts (LIVE_BOOK=v2) reads instead of pasted constants.
+    function _writeV2Order(string memory out, address room, ISwapVM.Order memory order, bytes32 orderHash, uint256 amountOut)
+        internal
+    {
+        bytes memory full = _takerData(address(0xA1));
+        string memory json = string.concat(
+            '{\n  "note": "GENERATED by test/fork/LiveFillPreflight.t.sol (test_PreflightV2_TheLiveRunFills). Do not edit.",\n',
+            '  "book": "', vm.toString(room), '",\n',
+            '  "maker": "', vm.toString(MAKER), '",\n',
+            '  "liveRound": ', vm.toString(uint256(LIVE_ROUND)), ",\n",
+            '  "traits": "', vm.toString(MakerTraits.unwrap(order.traits)), '",\n'
+        );
+        json = string.concat(
+            json,
+            '  "data": "', vm.toString(order.data), '",\n',
+            '  "orderHash": "', vm.toString(orderHash), '",\n',
+            '  "takerDataPrefix": "', vm.toString(_slice(full, 0, full.length - 20)), '",\n',
+            '  "expectedAmountOut": ', vm.toString(amountOut), "\n}\n"
+        );
+        vm.writeFile(out, json);
+        console.log("   wrote %s", out);
+    }
+
+    /// @dev 160 bytes standing in for the tlock ciphertext of `salt`. The Book checks the
+    ///      length only (§4.5); real encryption is test/js/tlock.test.js and the fork run.
+    function _standInCiphertext(bytes32 salt) internal pure returns (bytes memory c) {
+        c = new bytes(160);
+        for (uint256 i; i < 160; ++i) c[i] = keccak256(abi.encode(salt, i / 32))[i % 32];
     }
 }

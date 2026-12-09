@@ -1,37 +1,62 @@
 # Glasshouse subgraph
 
-Indexes `GlasshouseBook` — sealed-bid, second-price auctions for the right to fill a
-SwapVM order — on **Base mainnet**.
+Indexes Glasshouse — sealed-bid, second-price auctions for the right to fill a SwapVM
+order — on **Base mainnet**: every room `GlasshouseBookFactory` creates, and the v1
+`GlasshouseBook` as the legacy room.
+
+> **This directory is v2 (schema 2.0.0) and is not deployed yet.** The published subgraph,
+> and every "done" in "Deploy and publish" below, is the v1 build (schema 0.5.0, version
+> label `v0.5.1`), which the v0.9 site and tools keep reading until `docs/design/v2.md`
+> Phases 6-7 move them. The v2 build is published only at v2.md §9 step 6.
 
 | | |
 |---|---|
 | Chain | Base mainnet, `8453` (manifest network `base`) |
-| `GlasshouseBook` | `0xc4ea91Fe700918220423ac307C6B1c59650FFbfe` |
-| `startBlock` | `50965408` (deploy block) |
-| Spec / API / schema version | `1.3.0` / `0.0.9` / `0.5.0` |
+| `GlasshouseBookFactory` | **placeholder** until Phase 2 deploys it (`subgraph.yaml`, `src/constants.ts` `FACTORY_ADDRESS`) |
+| `GlasshouseBook` (legacy room) | `0xc4ea91Fe700918220423ac307C6B1c59650FFbfe`, `startBlock` `50965408` (deploy block) |
+| Spec / API / schema version | `1.3.0` / `0.0.9` / `2.0.0` |
 
-The build spec is `docs/design/subgraph-design.md`. This directory implements it; where
-the two disagree, the design document is the one to fix.
+The build spec is `docs/design/subgraph-design-v2.md`, which supersedes parts of
+`docs/design/subgraph-design.md` and says which. This directory implements them; where
+they disagree with the code, the design document is the one to fix.
 
 ## What it indexes
 
-One data source: the Book. Every state change in the mechanism is a Book transaction
-that emits exactly one event, and the fill is reported to the Book by the router's maker
-hook, so the Book's log stream is the complete observable history of every auction. All
-eight events are handled:
+Three sources. The **factory** (`src/factory.ts`): each `RoomCreated` saves a `Room` and
+starts the **`GlasshouseBookV2` template** at the new Book (`src/book-v2.ts`), so every
+room is indexed from its creation block. The **v1 Book** (`src/book.ts`) stays a static
+source and registers itself as the one `Room` with `isLegacy: true` on its first auction.
+
+Every state change in the mechanism is a Book transaction that emits an event, and the
+fill is reported to the Book by the router's maker hook, so a Book's log stream is the
+complete observable history of its auctions. v1's eight events and v2's thirteen are all
+handled; the eight they share run through one implementation (`record*` in `book.ts`), so
+the legacy room and the v2 rooms cannot drift apart:
 
 `AuctionOpened`, `BidCommitted`, `BidRevealed`, `AuctionFilled`, `AuctionSettled`,
-`BondClaimed`, `ForfeitClaimed`, `UnrevealedForfeited`.
+`BondClaimed`, `ForfeitClaimed`, `UnrevealedForfeited`, and in v2 also `MakerDefaulted`,
+`MakerBondClaimed`, `RoundsEnqueued`, `QueuedRoundWithdrawn`, `QueuedRoundOpened`.
 
 Deliberately **not** indexed: the router (`GlasshouseRouter` — the fill already reaches
 the Book through `postTransferIn`), Aqua, and any price source.
 
-Entities: `Protocol`, `Token`, `Account`, `ActiveAccount`, `Auction`, `Bid`,
-`ReserveControl`, `UsageMetricsDailySnapshot`, and one immutable `*Event` entity per
-contract event, all implementing the `AuctionEvent` interface so an auction's timeline
-is a single ordered query.
+Entities: `Protocol` (one, keyed by the factory), `Room`, `Token`, `Account`,
+`ActiveAccount`, `Auction`, `Bid`, `ReserveControl` (per maker per room), `QueuedRound`,
+`MakerQueue`, `UsageMetricsDailySnapshot`, and one immutable `*Event` entity per contract
+event. The ones that name an auction implement the `AuctionEvent` interface so an
+auction's timeline is a single ordered query.
 
-Three things the mapping derives rather than reads, because the contract does not emit
+**Ids carry the Book.** `Auction.id` is the Book address followed by the Book's own
+`key(maker, orderHash)` (52 bytes), because the same order can be auctioned once per room;
+`Bid.id` is that plus the bidder, `ReserveControl.id` is Book plus maker. This breaks every
+consumer that builds an id; `docs/design/subgraph-design-v2.md` §6 lists them.
+
+**The timelock ciphertext is indexed**, verbatim, on `Bid.ciphertext` and
+`BidCommittedEvent.ciphertext` (null on a plain round), so anyone can find and decrypt a
+round's sealed bids from one query and `revealFor` them. Neither the Book nor the mapping
+checks it.
+
+Four things the mapping derives rather than reads, because the contract does not emit
 them:
 
 - **The clearing price.** `AuctionSettled.clearingBps` is the contract's own number but
@@ -45,6 +70,11 @@ them:
   false })` should return nothing. A `false` is left visible rather than patched over.
 - **`commitBlocks`**, which is not emitted — only `commitEnd` is. Recovered as
   `commitEnd - block.number`, exact because both are set in the same transaction.
+- **A queued round's index.** `QueuedRoundOpened` does not carry it; the mapping replays
+  the Book's own `_nextQueued` (first entry at or after the head that is neither opened nor
+  withdrawn). `Auction.makerDefaultMatchesEvidence` is a second self-test, beside the
+  first: at settle, the emitted `makerDefaulted` must match whether a `MakerDefaulted` was
+  indexed. `auctions(where: { makerDefaultMatchesEvidence: false })` should return nothing.
 
 **No stored `phase`.** The contract has no phase variable; it compares `block.number` to
 stored boundaries. The subgraph stores the three boundaries (`commitEnd`, `revealEnd`,
@@ -67,8 +97,11 @@ across a market Glasshouse does not have. The page and the skill repeat this lis
   position; estimated wall-clock for future boundaries; an "optimal reserve"; a stored
   `phase`.
 
-`ReserveControl` is a control input to one maker's own reserve, and nothing else. It is
-not a market claim.
+`ReserveControl` is a control input to one maker's own reserve in one room, and nothing
+else. It is not a market claim.
+
+Rooms add one refusal: no room activity ranking and no cross-room comparison. A room is a
+private list; `Room` carries `auctionCount` and nothing that orders one against another.
 
 **Messari:** the usage metrics follow the Messari common conventions for **counts** only
 (`cumulativeTransactionCount`, `cumulativeUniqueUsers`, `dailyActiveUsers`,
@@ -88,8 +121,13 @@ consumer must say so — the page says "N reveals from wallets not on our list".
 cd subgraph
 npm install
 npx graph codegen     # regenerates ./generated from schema.graphql + abis/
-npx graph build       # compiles ./src to build/GlasshouseBook/GlasshouseBook.wasm
+npx graph build       # one wasm per source: build/GlasshouseBookFactory/, build/GlasshouseBook/,
+                      # build/templates/GlasshouseBookV2/
 ```
+
+`abis/GlasshouseBookV2.json` and `abis/GlasshouseBookFactory.json` were frozen at the end
+of v2 Phase 1 from the compiled artifacts; every later phase reads them, and they win over
+the prose of `docs/design/v2.md` wherever the two differ.
 
 `abis/GlasshouseBook.json` is generated, not hand-written: it is the `abi` array of the
 compiled artifact, cross-checked between `artifacts/src/book/GlasshouseBook.sol/GlasshouseBook.json`
@@ -103,21 +141,38 @@ resolve bond-token metadata.
 ```sh
 cd subgraph
 npx graph codegen     # tests import ./generated, so codegen must run first
-npx graph test        # matchstick, tests/book.test.ts
+npx graph test        # matchstick, tests/book.test.ts and tests/book-v2.test.ts
 ```
 
-`tests/book.test.ts` covers the top-2 replay in `handleBidRevealed`, which is the one
-piece of this directory that reimplements contract logic rather than recording it: ties
-at two and three bidders in both reveal orders, a bid of `0` under `reserveBps == 0`,
-and ascending and descending ladders that must reach the same winner and runner-up. It
-also pins the three mapping defects fixed against this schema: the corrected
-`Auction.fillByWinner`, the per-role unique counters, and `ReserveControl.hasWinnerSeen`.
+`tests/book.test.ts` covers the top-2 replay, which is the one piece of this directory
+that reimplements contract logic rather than recording it: ties at two and three bidders
+in both reveal orders, a bid of `0` under `reserveBps == 0`, and ascending and descending
+ladders that must reach the same winner and runner-up. It also pins the three mapping
+defects fixed against the v1 schema: the corrected `Auction.fillByWinner`, the per-role
+unique counters, and `ReserveControl.hasWinnerSeen`. Since v2 it runs against the legacy
+room with its original assertions unchanged, which is the check that the v1 Book's data
+did not move; four more tests pin what rooms added to a v1 auction.
+
+`tests/book-v2.test.ts` covers the factory and every v2 handler: the template created per
+room, one Protocol across rooms, one order as two auctions in two rooms, the maker bond and
+its self-test, `revealFor` by a stranger, the ciphertext, and the queue.
 
 Matchstick ships no Windows binary. On Windows run `npx graph test -d` (Docker) or the
 same command inside WSL; `graph test` says so itself when it cannot find a binary for
-the platform.
+the platform. `-d` runs the container with `docker run -it`, which fails in a
+non-interactive shell with "the input device is not a TTY"; once `-d` has built the
+`matchstick` image, run it without the TTY:
+
+```sh
+docker run --rm --mount "type=bind,source=<absolute path to subgraph/>,target=/matchstick" matchstick
+```
 
 ## Deploy and publish
+
+Everything in this section is the **v1** deployment and stays true of it. The v2 build
+must not be deployed while `FACTORY_ADDRESS` and the factory source are placeholders; it is
+deployed to Studio as a new version and published at `docs/design/v2.md` §9 step 6, after
+Phase 2's mainnet deploy.
 
 Three consumers, and they do **not** all need the same thing. Getting this wrong is how a
 billable key ends up in a public bundle, so the split is stated before the steps.

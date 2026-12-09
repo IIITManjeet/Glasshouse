@@ -84,6 +84,20 @@ was directed, not a summary written afterwards.
 
 ---
 
+## After submission: v2
+
+The v2 work on the `v2` branch (`docs/design/v2.md`) was done the same way, with Claude Code.
+The developer took the design decisions D-v2-1 to D-v2-14 in `DECISIONS.md`, including the
+two raised by a fork rehearsal and by an outside report (KupiaSec), and set the rule that v2
+goes to Base mainnet only on their explicit instruction after reading the rehearsal log.
+
+The AI wrote the v2 contracts, subgraph, keeper, verifier and site with that direction, and
+ran the fork rehearsals in `docs/archive/` itself. Those ran **only on a local anvil fork**,
+signing with anvil's public development accounts. **No v2 transaction has been sent to a live
+network, and the AI holds no key that could send one.**
+
+---
+
 ## Pre-existing work
 
 **None.** Glasshouse was started for ETHOnline 2026. No pre-existing project-specific code,

@@ -10,12 +10,45 @@ each one is in [`run.md`](./docs/archive/run.md).
 
 ## [Unreleased]
 
+### Security
+- v2 Book: unrevealed bonds are burned instead of paid to the maker, and `claimUnrevealed`
+  is now `claimUnrevealed(maker, orderHash, bidder)`, callable by anyone. A maker could
+  otherwise commit a ladder of shills, reveal only the one under the honest top, and take
+  the rest back for free (reported by KupiaSec).
+- v2 Book and factory: each Book is pinned to one router at construction, and `open`
+  rejects any other with `WrongRouter`. A maker-chosen router could report a fake fill and
+  take the winner's bond.
+- README and HLD §10.2 no longer claim that sealing alone resists shilling, and disclose
+  that the deployed v1 Book has both issues.
+
 ### Changed
 - `web/lib/bid.js` and `web/lib/chain.js` are now `bid.ts` and `chain.ts`. No behaviour
   change: same exports, same RPC calls, same sentences. The components that imported them
   lost the blocks of casts that restated every signature by hand.
 
 ### Added
+- **v2, built and rehearsed on a fork of Base, not deployed** (`docs/design/v2.md`; it goes
+  to mainnet only on explicit approval, D-v2-11):
+  - `GlasshouseBookFactory` and `GlasshouseBookV2`: one Book per room, no owner, an
+    optional invite Merkle root gating `open`, `enqueue` and `commit`; a maker bond with
+    `checkOffer` in the winner's window; `enqueue`, `openNext` and `settleAndOpenNext` so
+    rounds open themselves for a tip; bids sealed to a drand quicknet round and opened by
+    anyone with `revealFor`.
+  - An Ignition module for the factory and the public room, and a preflight that checks the
+    factory's Aqua argument.
+  - The subgraph indexes every room through a factory data source and a v2 Book template,
+    with the v1 Book as the legacy room and ids that carry the Book (schema 2.0.0).
+  - `verify-run.mjs --factory` walks every room and checks the v2 rules (rooms, reveals by
+    others, maker bonds, the queue); the subgraph cross-check matches auctions by room.
+  - The keeper runs the public room behind `KEEPER_BOOK=v2`, sealing to drand and opening
+    every sealed bid itself; `run-live-fill` behind `LIVE_BOOK=v2`.
+  - The site: `/rooms`, `/rooms/new` and `/room/?book=` (served at `/rooms/0x…`), where a
+    browser creates an invite-only room, opens a timelocked round, seals a bid, opens other
+    bidders' sealed bids from the beacon, checks the offer, settles and claims. Nine FAQ
+    answers on rooms, the timelock and the maker bond.
+  - Fork rehearsals: `scripts/rehearse-v2.ts`, `scripts/rehearse-site-v2.mjs`, and the logs
+    in `docs/archive/`, the last of which ([`v2-full-rehearsal.md`](./docs/archive/v2-full-rehearsal.md))
+    runs the keeper, the site and the verifier together, 12 of 12 checks.
 - `test/js/bid.test.js` and `test/js/chain.test.js`: the wallet, signing and chain-reading
   code against a fake wallet and node, with every expected calldata, return value, event
   topic and revert encoded by viem from the compiled ABI, and the commitment checked

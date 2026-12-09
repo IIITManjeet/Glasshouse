@@ -25,9 +25,14 @@ import { IGlasshouseBookV2, OpenParams, QueuedRound } from "../interfaces/IGlass
 ///        - a per-maker queue of pre-funded rounds anyone may open for a tip (§3.2);
 ///        - `revealFor`, and a timelock ciphertext carried in the commit event (§3.4).
 ///
-/// @dev No owner, no upgrade path, no admin. `inviteRoot` and `aqua` are immutable, and
-///      every auction parameter is immutable after it opens. Nothing can change what
-///      `outcome()` returns.
+/// @dev No owner, no upgrade path, no admin. `inviteRoot`, `aqua` and `router` are
+///      immutable, and every auction parameter is immutable after it opens. Nothing can
+///      change what `outcome()` returns.
+///
+/// @dev The maker never collects the bond of a bidder who stayed silent. If it did, a
+///      maker could commit a ladder of shills, reveal only the rung under the honest top
+///      and take the rest back through {claimUnrevealed}: second price for free. Unrevealed
+///      bonds are burned instead, so every unrevealed shill costs the maker its bond.
 ///
 /// @dev Phases are disjoint in block space, which is the core safety property:
 ///        commit  block.number <= commitEnd
@@ -47,6 +52,10 @@ contract GlasshouseBookV2 is IGlasshouseBookV2, IMakerHooks {
 
     /// @dev Aqua's marker for a docked strategy (`Aqua.sol:19`).
     uint8 internal constant _AQUA_DOCKED = 0xff;
+
+    /// @dev Where unrevealed bonds go when the maker did not default. Not `address(0)`:
+    ///      OpenZeppelin's ERC20 refuses transfers to it.
+    address public constant BURN = 0x000000000000000000000000000000000000dEaD;
 
     /// @dev {MakerDefaulted} reasons. First failure wins; the check stops there.
     uint8 internal constant _REASON_NOT_SHIPPED = 1; // never shipped, or docked
@@ -103,6 +112,10 @@ contract GlasshouseBookV2 is IGlasshouseBookV2, IMakerHooks {
     bytes32 public immutable inviteRoot;
     /// @notice The Aqua the offer check reads; zero disables the maker bond.
     address public immutable aqua;
+    /// @notice The only router an auction may name, so the only caller of {postTransferIn}.
+    /// @dev Pinned because `filledBy` alone decides whether the winner forfeits: a router
+    ///      the maker chose could report a fill that never happened.
+    address public immutable router;
 
     mapping(bytes32 key => Auction) private _auctions;
     mapping(bytes32 key => mapping(address bidder => Bid)) private _bids;
@@ -115,9 +128,11 @@ contract GlasshouseBookV2 is IGlasshouseBookV2, IMakerHooks {
     ///                    `StandardMerkleTree` over member addresses, gating `open`,
     ///                    `enqueue` and `commit`.
     /// @param aqua_       The Aqua the offer check reads. Zero disables the maker bond.
-    constructor(bytes32 inviteRoot_, address aqua_) {
+    /// @param router_     The router every auction on this Book must name.
+    constructor(bytes32 inviteRoot_, address aqua_, address router_) {
         inviteRoot = inviteRoot_;
         aqua = aqua_;
+        router = router_;
     }
 
     function key(address maker, bytes32 orderHash) public pure returns (bytes32) {
@@ -207,7 +222,9 @@ contract GlasshouseBookV2 is IGlasshouseBookV2, IMakerHooks {
 
     /// @notice Commit to a sealed bid. `commitment = keccak256(bidder, bps, salt)`.
     /// @dev Sealed for shill resistance, not anti-sniping: in an open second-price
-    ///      auction the maker could insert a bid just under the top.
+    ///      auction the maker could insert a bid just under the top. Sealing alone does
+    ///      not deliver it, since reveals are optional and public; the burn in
+    ///      {claimUnrevealed} is what prices a withheld shill, at `bond` each.
     /// @param ciphertext Empty when the auction's `tlockRound == 0`; otherwise exactly
     ///                   {TLOCK_CIPHERTEXT_LEN} bytes, emitted and never stored or read.
     /// @param proof      Membership proof for `msg.sender`; ignored in a public room.
@@ -386,15 +403,18 @@ contract GlasshouseBookV2 is IGlasshouseBookV2, IMakerHooks {
         emit ForfeitClaimed(msg.sender, orderHash, winner, bond);
     }
 
-    /// @notice Maker triggers the forfeit of a bidder who committed and never revealed.
+    /// @notice Forfeit the bond of a bidder who committed and never revealed.
     /// @dev Needs no hook and no trust in the maker's configuration: whether a commitment
-    ///      was revealed is something the Book observed. Silence is a bidder fault either
-    ///      way, but a maker who defaulted must not profit from the round it broke, so
-    ///      then the bond goes to the winner (D-v2-3). The maker still calls this.
+    ///      was revealed is something the Book observed. The bond is burned, never paid to
+    ///      the maker: a maker who could collect it would get every withheld shill back
+    ///      (see the contract header). If the maker defaulted it goes to the winner
+    ///      instead (D-v2-3), who was wronged by the round. Permissionless, since nobody
+    ///      but that winner gains from calling it.
+    /// @param maker     The auction's maker.
     /// @param orderHash The maker's order.
     /// @param bidder    The bidder who committed without revealing.
-    function claimUnrevealed(bytes32 orderHash, address bidder) external {
-        bytes32 k = key(msg.sender, orderHash);
+    function claimUnrevealed(address maker, bytes32 orderHash, address bidder) external {
+        bytes32 k = key(maker, orderHash);
         Auction storage a = _auctions[k];
         require(a.settled, NotSettled());
 
@@ -402,11 +422,11 @@ contract GlasshouseBookV2 is IGlasshouseBookV2, IMakerHooks {
         require(b.commitment != bytes32(0) && !b.revealed && !b.bondClaimed, NothingToClaim());
         b.bondClaimed = true;
 
-        address recipient = a.makerDefaulted ? a.best : msg.sender;
+        address recipient = a.makerDefaulted ? a.best : BURN;
         uint128 bond = a.bond;
         if (bond > 0) IERC20(a.tokenIn).safeTransfer(recipient, bond);
 
-        emit UnrevealedForfeited(msg.sender, orderHash, bidder, bond, recipient);
+        emit UnrevealedForfeited(maker, orderHash, bidder, bond, recipient);
     }
 
     /// @notice Collect the maker bond after settlement: the winner's if the maker
@@ -477,6 +497,7 @@ contract GlasshouseBookV2 is IGlasshouseBookV2, IMakerHooks {
         // same block, which makes bidding strictly dominated by not bidding.
         require(p.commitBlocks > 0 && p.revealBlocks > 0 && p.exclusiveBlocks > 0, BadWindow());
         require(p.reserveBps <= p.maxBps && p.maxBps < BPS, BadWindow());
+        require(p.router == router, WrongRouter());
         require(p.makerBond == 0 || p.minOffer > 0, BadWindow());
         // A bond that can never be slashed is theatre: refused rather than accepted and
         // ignored. Signature-mode orders have no on-chain offer to inspect.

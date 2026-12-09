@@ -44,12 +44,25 @@ export default defineConfig({
   // under `forge test` -- two runners over the same suite disagreeing, which is worse than
   // either result on its own.
   //
-  // Narrower than foundry.toml deliberately: `readWriteFile` grants the ONE file the
-  // generator writes, not the whole ./config directory.
+  // Narrower than foundry.toml deliberately: `readWriteFile` grants the files the
+  // generator writes (the v1 table, the v2 table and its gitignored fork variant), and
+  // `readFile` the two they read (addresses, and the house maker bond the v2 live-fill
+  // preflight opens with), not the whole ./config directory. The live-fill pair is the v2
+  // order test/fork/LiveFillPreflight.t.sol writes once the room has an address.
   test: {
     solidity: {
       fsPermissions: {
-        readWriteFile: ["./config/rounds.json"],
+        readWriteFile: [
+          "./config/rounds.json", "./config/rounds-v2.json", "./config/rounds-v2.fork.json",
+          "./config/live-fill-v2.json", "./config/live-fill-v2.fork.json",
+        ],
+        // The router's Forge artifact, for the I-10 pin in test/GlasshouseBookV2.t.sol. This
+        // runner does not read foundry.toml's fs_permissions, so without it the pin could only
+        // pass under `forge test`. `test:solidity` runs `forge build` first to write the file.
+        readFile: [
+          "./config/deployments.json", "./config/auction.json",
+          "./out/GlasshouseRouter.sol/GlasshouseRouter.json",
+        ],
       },
     },
   },

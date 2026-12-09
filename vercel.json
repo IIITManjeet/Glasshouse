@@ -18,6 +18,14 @@
       "destination": "/account/?a=:address"
     },
     {
+      "source": "/rooms/:book(0x[0-9a-fA-F]{40})",
+      "destination": "/room/?book=:book"
+    },
+    {
+      "source": "/rooms/:book(0x[0-9a-fA-F]{40})/",
+      "destination": "/room/?book=:book"
+    },
+    {
       "source": "/r/:hash",
       "destination": "/round/?h=:hash"
     },

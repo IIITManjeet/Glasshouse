@@ -1123,6 +1123,10 @@ export function RevealStrip({
     // a strip that appears only after connecting is a strip that appears too late. The
     // button in each row names the account that has to sign.
     for (const record of listBids(me)) {
+      // A v2 record belongs to a room, and this strip reveals against the v1 Book: armed
+      // here, its button would send a reveal the wrong contract can only refuse. The room
+      // page shows its own bids.
+      if (record.book) continue;
       if (skip && record.orderHash?.toLowerCase() === skip) continue;
       const board = auctions.find((a) => a.orderHash?.toLowerCase() === record.orderHash);
       const auction = board ?? boundsFromRecord(record);
