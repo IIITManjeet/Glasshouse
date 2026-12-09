@@ -127,6 +127,9 @@ export function Footer() {
             <In href="/rounds">Rounds</In>
           </li>
           <li>
+            <In href="/rooms">Rooms</In>
+          </li>
+          <li>
             <In href="/evidence">Evidence</In>
           </li>
           <li>

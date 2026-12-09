@@ -46,10 +46,22 @@ export function factoryAddress(): string {
   return addressParam("factory") ?? V2.factory;
 }
 
-/** The first block worth scanning for `RoomCreated`. A fork override scans from 0's stand-in:
- *  the caller passes its own lower bound, since a fork's factory block is not known here. */
-export function factoryFromBlock(): number {
-  return addressParam("factory") ? -1 : V2.deployBlock;
+/**
+ * The lowest block any v2 log scan needs to reach: `?from=` when given, else the deployed
+ * factory's block. Null on a fork without `?from=`, where the factory's block is not known
+ * here: the caller then scans only recent blocks.
+ *
+ * WHY A FLOOR MATTERS MOST ON A FORK. Measured on an anvil fork of Base (2026-12-09): a
+ * getLogs span that reaches below the fork point is proxied by anvil to the upstream public
+ * endpoint, which answered HTTP 429, and the page sat on "Reading" for as long as anvil kept
+ * retrying. Nothing v2 exists below the factory's block, so there is nothing to scan there.
+ */
+export function scanFloor(): number | null {
+  if (typeof window !== "undefined") {
+    const v = new URLSearchParams(window.location.search).get("from");
+    if (v !== null && /^\d+$/.test(v)) return Number(v);
+  }
+  return addressParam("factory") ? null : V2.deployBlock;
 }
 
 /**
@@ -78,7 +90,7 @@ export function carryParams(): string {
   if (typeof window === "undefined") return "";
   const from = new URLSearchParams(window.location.search);
   const out = new URLSearchParams();
-  for (const k of ["rpc", "factory"]) {
+  for (const k of ["rpc", "factory", "from"]) {
     const v = from.get(k);
     if (v) out.set(k, v);
   }

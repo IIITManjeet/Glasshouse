@@ -86,6 +86,17 @@ export function configure(next: Partial<BidConfig> = {}): BidConfig {
   return { ...cfg };
 }
 
+/**
+ * Back to the v1 Book. The room page points this module at its room and MUST call this when
+ * it unmounts: `cfg` is module state and survives a client-side navigation, so without it a
+ * visitor who went from a room to /round would send v1 bids to the room's Book.
+ */
+export function resetConfigure(): BidConfig {
+  cfg = { ...DEFAULTS };
+  proof = [];
+  return { ...cfg };
+}
+
 // --- selectors ---------------------------------------------------------------------
 // `cast sig "<signature>"`, signatures from subgraph/abis/GlasshouseBook.json.
 

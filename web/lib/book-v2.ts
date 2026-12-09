@@ -321,11 +321,15 @@ export type ChainRoom = {
 export async function roomsFromFactory(
   rpc: string,
   factory: string,
-  fromBlock: number,
+  fromBlock: number | null,
 ): Promise<{ rooms: ChainRoom[]; head: number; complete: boolean }> {
   const head = await chainHead(rpc);
   if (head === null) throw new Error("the chain head could not be read");
-  const { logs, complete } = await scan(rpc, factory, [TOPIC.roomCreated], Math.max(0, fromBlock), head);
+  // No known floor (a fork without ?from=): one span of recent blocks, reported incomplete.
+  const from = fromBlock ?? Math.max(0, head - LOG_SPAN + 1);
+  const scanned = await scan(rpc, factory, [TOPIC.roomCreated], Math.max(0, from), head);
+  const logs = scanned.logs;
+  const complete = fromBlock !== null && scanned.complete;
   const rooms = logs.map((l) => {
     const e = decodeEventLog({ abi: FACTORY_ABI, eventName: "RoomCreated", topics: l.topics as [Hex, ...Hex[]], data: hex(l.data) });
     return {
