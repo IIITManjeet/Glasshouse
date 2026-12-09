@@ -124,6 +124,7 @@ type RpcResult = {
   eth_blockNumber: string | null;
   eth_call: string;
   eth_getLogs: RpcLog[];
+  eth_getBlockByNumber: { number: string; timestamp: string } | null;
 };
 type RpcMethod = keyof RpcResult;
 
@@ -192,6 +193,32 @@ async function once<M extends RpcMethod>(rpc: string, method: M, params: readonl
   const body = (await res.json()) as RpcBody<M>;
   if (body.error) throw new Error(`${method}: ${body.error.message}`);
   return body.result as RpcResult[M];
+}
+
+/**
+ * The same endpoint handling, for the v2 readers in `book-v2.ts`: one eth_call, one log
+ * scan, one block header. Exported rather than duplicated so a v2 read rotates off a
+ * rate-limited endpoint exactly as a v1 read does, and an explicit `?rpc=` is honoured
+ * exactly by both.
+ */
+export const rpcCall = (rpc: string, to: string, data: string, at = "latest"): Promise<string> =>
+  call(rpc, "eth_call", [{ to, data }, at]);
+
+export const rpcLogs = (
+  rpc: string,
+  filter: { address: string; fromBlock: number; toBlock: number; topics: (string | null)[] },
+): Promise<RpcLog[]> =>
+  call(rpc, "eth_getLogs", [{
+    address: filter.address,
+    fromBlock: "0x" + Math.max(0, filter.fromBlock).toString(16),
+    toBlock: "0x" + filter.toBlock.toString(16),
+    topics: filter.topics,
+  }]);
+
+/** A block's number and timestamp: the `BlockRef` the timelock staleness check needs. */
+export async function blockRef(rpc: string, at: number | "latest" = "latest"): Promise<{ number: number; timestamp: number } | null> {
+  const b = await call(rpc, "eth_getBlockByNumber", [typeof at === "number" ? "0x" + at.toString(16) : at, false]);
+  return b ? { number: Number(BigInt(b.number)), timestamp: Number(BigInt(b.timestamp)) } : null;
 }
 
 export async function chainHead(rpc: string): Promise<number | null> {

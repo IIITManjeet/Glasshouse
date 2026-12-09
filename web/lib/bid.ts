@@ -46,6 +46,20 @@
 
 import { phase, type Blockish, type Phase, type PhaseInput } from "./phase.ts";
 import { decodeAuction, chainHead, AUCTION_WORD, type DecodedAuction } from "./chain.ts";
+import { encrypt, roundAt, CIPHERTEXT_LEN } from "./tlock.ts";
+import { saltFor, sealBid } from "./sealing.ts";
+import {
+  blockRef,
+  encodeCommit,
+  encodeCreateRoom,
+  encodeMakerHash,
+  encodeOpen,
+  encodeReveal,
+  encodeRevealFor,
+  readAuctionV2,
+  readBidV2,
+  type V2Auction,
+} from "./book-v2.ts";
 
 // --- configuration -----------------------------------------------------------------
 
@@ -598,6 +612,13 @@ export type BidRecord = {
   state: BidRecordState;
   lastError?: string;
   storedLocally?: boolean;
+  /** v2 only: the room the bid is in. Absent on every v1 record, whose key has no Book. */
+  book?: string;
+  /** v2 only: the drand round the bid was sealed to, 0 on a plain round. */
+  tlockRound?: number;
+  /** v2 only: true when the ciphertext on chain opens to this salt after `tlockRound`;
+   *  false when the D-v2-13 fallback sent random bytes and only this browser can reveal. */
+  sealed?: boolean;
 };
 
 // ui-flow.md section 6.1 deletes a record 24 h after exclusiveEnd. exclusiveEnd is minutes
@@ -607,8 +628,16 @@ export type BidRecord = {
 // deleted one leaves the visitor with a missing bid and no sentence.
 const PRUNE_AFTER_MS = 26 * 60 * 60 * 1000;
 
-const recordKey = (orderHash: unknown, bidder: unknown): string =>
-  `${KEY_PREFIX}${String(orderHash).toLowerCase()}:${String(bidder).toLowerCase()}`;
+/**
+ * v1 records are keyed by order hash and bidder, as they always were. A v2 record also
+ * carries its room: the same shipped order may be auctioned once per room, and two rooms'
+ * secrets under one key would let a bid in one room overwrite the only salt that can open a
+ * bid in the other.
+ */
+const recordKey = (orderHash: unknown, bidder: unknown, book?: unknown): string =>
+  book
+    ? `${KEY_PREFIX}${String(book).toLowerCase()}:${String(orderHash).toLowerCase()}:${String(bidder).toLowerCase()}`
+    : `${KEY_PREFIX}${String(orderHash).toLowerCase()}:${String(bidder).toLowerCase()}`;
 
 function storage(): Storage | null {
   try {
@@ -646,7 +675,7 @@ function readRecordAt(key: string): BidRecord | null {
 function writeRecord(rec: BidRecord): boolean {
   const s = storage();
   if (!s) return false;
-  const key = recordKey(rec.orderHash, rec.bidder);
+  const key = recordKey(rec.orderHash, rec.bidder, rec.book);
   try {
     s.setItem(key, JSON.stringify(rec));
   } catch {
@@ -748,7 +777,7 @@ export function forgetBid(orderHash: string, bidder: string | null = null): bool
   const rec = pendingBid(orderHash, bidder);
   if (!rec) return false;
   try {
-    s.removeItem(recordKey(rec.orderHash, rec.bidder));
+    s.removeItem(recordKey(rec.orderHash, rec.bidder, rec.book));
     return true;
   } catch {
     return false;
@@ -1518,6 +1547,58 @@ type BookErrorEntry = {
 };
 
 const BOOK_ERRORS: Readonly<Record<string, BookErrorEntry | undefined>> = {
+  // --- v2 only: src/interfaces/IGlasshouseBookV2.sol, docs/design/v2.md §3.7 ---
+  "0x291fc442": {
+    // NotMember()
+    name: "NotMember",
+    sentence: "This room is invite-only and the wallet you are using is not on its list, or the invite link was made for another address. Nothing was sent.",
+  },
+  "0x4b97990e": {
+    // NoEvidencePath()
+    name: "NoEvidencePath",
+    sentence: "This room cannot check an offer on Aqua, so it refuses a maker bond: a bond that can never be slashed would be a promise with nothing behind it. Open the round with no maker bond.",
+  },
+  "0xb9fca4ec": {
+    // NotShipped()
+    name: "NotShipped",
+    sentence: "A maker bond needs the order shipped to Aqua with at least the promised depth, and Aqua does not show it. A round opened from this page has no shipped order, so it cannot carry a maker bond.",
+  },
+  "0xb39a1c07": {
+    // BadCiphertext()
+    name: "BadCiphertext",
+    sentence: "The sealed bid was the wrong length for this round's timelock setting, so nothing was placed. Reload the round and bid again.",
+  },
+  "0xe684fd5c": {
+    // OfferCheckNotOpen()
+    name: "OfferCheckNotOpen",
+    sentence: "The offer can only be checked during the winner's exclusive window, on a bonded round with a winner that has not been filled yet. That is not this moment.",
+  },
+  "0x64ec5f9b": {
+    // WrongRouter()
+    name: "WrongRouter",
+    sentence: "This room is pinned to one router and the round named another, so the Book refused it (D-v2-14). Nothing was opened.",
+  },
+  "0x75e52f4f": {
+    // QueueEmpty()
+    name: "QueueEmpty",
+    sentence: "This maker has no queued round left to open.",
+  },
+  "0x9d50bcb9": {
+    // PreviousRoundOpen()
+    name: "PreviousRoundOpen",
+    sentence: "The maker's previous queued round has not been settled yet, so the next one cannot open. Settle that one first.",
+  },
+  "0x485dd337": {
+    // NotBefore(uint40)
+    name: "NotBefore",
+    decode: (args) => `The maker's next queued round may not open before block ${args[0]}.`,
+    sentence: "The maker's next queued round may not open yet.",
+  },
+  "0xccbc0d71": {
+    // NotQueued()
+    name: "NotQueued",
+    sentence: "That queue entry was already opened or withdrawn.",
+  },
   // --- GlasshouseBook.sol:85-100 ---
   "0x1da42b26": {
     // AlreadyOpened()
@@ -1791,6 +1872,7 @@ export function classifyRevert(errorLike: unknown): Classified {
     if (entry) {
       let args: string[] = [];
       if (entry.name === "BidOutOfRange") args = [0, 1, 2].map((i) => decodeUint(body, i));
+      else if (entry.name === "NotBefore") args = [decodeUint(body, 0)];
       else if (entry.name === "SafeERC20FailedOperation" || entry.name === "ERC20InvalidApprover" || entry.name === "ERC20InvalidSpender") {
         args = [decodeAddressArg(body, 0)];
       } else if (entry.name === "ERC20InsufficientAllowance" || entry.name === "ERC20InsufficientBalance") {
@@ -1903,4 +1985,460 @@ export function classifyRevert(errorLike: unknown): Classified {
 export function explainRevert(errorLike: unknown): string {
   if (errorLike instanceof BidError && errorLike.message) return errorLike.message;
   return classifyRevert(errorLike).sentence;
+}
+
+// =====================================================================================
+// v2: rooms, timelock-sealed bids, anyone-can-reveal, the maker bond
+// =====================================================================================
+//
+// docs/design/v2.md §7. Every function below acts on the v2 Book at `cfg.book` (the room
+// page calls `configure({ book })` first) and goes through the same wallet guard, preflight
+// and revert sentences as v1. They are separate functions rather than branches inside
+// placeBid/openRound because v1's are what the live board on Base runs today, and v2 is not
+// deployed: a branch would put v2 code on the path of every v1 bid.
+//
+// The calldata comes from book-v2.ts (viem, held to the frozen ABI by a test). The sealing
+// rule is web/lib/sealing.ts, the same file the keeper seals the house bid with.
+
+
+const V2_GAS = Object.freeze({
+  // A commit with a 160-byte ciphertext measured 109,489 on a Base fork (config/auction.json
+  // publicRoom.makerBondWei basis); headroom for a proof of up to ~10 words.
+  commit: "0x30d40", // 200,000
+  reveal: "0x3d090", // 250,000, as v1
+  open: "0x55730", // 350,000 -- eight slots, not six (§3.5)
+  call: "0x30d40", // 200,000 -- checkOffer reads Aqua three times; claims are one transfer
+});
+
+/**
+ * The margin `M` a browser-opened round seals with: config/drand.json `margins.humanDemo`,
+ * because a browser-opened round uses the humanDemo windows (OPEN_DEFAULTS). Its 120 s reveal
+ * window leaves 90 s after the beacon to open every bid.
+ */
+export const TLOCK_MARGIN_SECONDS = 30;
+
+/** How far the chain's newest block may trail the wall clock before a seal is refused to
+ *  the fallback. A chain behind by L seconds publishes the beacon L seconds earlier relative
+ *  to its own blocks (§4.3), so a lag of M eats the whole margin. */
+const MAX_HEAD_LAG_SECONDS = 12;
+
+function randomBytesOf(n: number): Uint8Array {
+  const c = (globalThis as { crypto?: Partial<Crypto> }).crypto;
+  if (!c || typeof c.getRandomValues !== "function") {
+    fail("NO_CSPRNG", "This browser has no crypto.getRandomValues, so a sealed bid cannot be generated safely. Open the page over https.");
+  }
+  const out = new Uint8Array(n);
+  c.getRandomValues(out);
+  return out;
+}
+
+/** The invite proof the room page read from `?p=`. Empty in a public room. */
+let proof: string[] = [];
+
+/** Set the proof the next `open` or `commit` carries. The room page calls it from `?p=`. */
+export function configureProof(next: readonly string[] | null): void {
+  proof = next ? next.map((w) => requireBytes32(w, "proof word")) : [];
+}
+
+export async function readAuctionInRoom(maker: string, orderHash: string): Promise<V2Auction | null> {
+  return readAuctionV2(cfg.rpc, cfg.book, requireAddress(maker, "maker"), requireBytes32(orderHash, "orderHash"));
+}
+
+/** A v2 bid record from this browser, for this room. */
+export function pendingBidInRoom(orderHash: string, bidder: string): BidRecord | null {
+  prune();
+  const rec = readRecordAt(recordKey(orderHash, bidder, cfg.book));
+  return rec && rec.book && rec.book.toLowerCase() === cfg.book.toLowerCase() ? rec : null;
+}
+
+/** Every v2 record this browser holds for this room, newest first. */
+export function listBidsInRoom(bidder: string | null = null): BidRecord[] {
+  const room = cfg.book.toLowerCase();
+  return listBids(bidder).filter((r) => r.book && r.book.toLowerCase() === room);
+}
+
+export type SealOutcome =
+  /** Encrypted to the round's beacon: anyone can open it after `publishedAt`. */
+  | { kind: "sealed"; tlockRound: number; publishedAt: number; marginSeconds: number }
+  /** D-v2-13 or a lagging chain: random bytes went on chain; only this browser can reveal. */
+  | { kind: "fallback"; tlockRound: number; reason: string }
+  /** A plain round: no ciphertext; reveal it yourself, as in v1. */
+  | { kind: "plain" };
+
+export type PlaceBidV2Result = PlaceBidResult & { seal: SealOutcome };
+
+/**
+ * SEAL AND WALK AWAY: placeBid for a v2 room (§7, "Sealing with a timelock").
+ *
+ * Everything v1's placeBid guarantees still holds, in the same order: the range check
+ * before anything is sent, no overwriting a secret that may still matter, the commitment
+ * read from two nodes, the record written BEFORE the wallet opens. What changes is step 1:
+ * the salt carries the bid (`bps` in its top three bytes, §4.4), and it is encrypted to the
+ * auction's drand round so anyone can reveal it once the beacon is out.
+ *
+ * WHEN IT WILL NOT SEAL. If that drand round is published at or before block `commitEnd`
+ * (a queued round that opened late, D-v2-13), or the chain's newest block trails the wall
+ * clock by more than 12 s, a ciphertext would be readable while bids are still being taken.
+ * Then 160 random bytes go on chain instead, the bid is still private, and the result says
+ * `fallback`: the page must tell the bidder they have to reveal it themselves.
+ */
+export async function placeBidInRoom(
+  { maker, orderHash, bps }: { maker: string; orderHash: string; bps: number },
+  options: PlaceBidOptions & { auction?: V2Auction | null } = {},
+): Promise<PlaceBidV2Result> {
+  const m = requireAddress(maker, "maker");
+  const h = requireBytes32(orderHash, "orderHash");
+  const value = requireBps(bps);
+  const account = await requireConnectedOnBase();
+
+  const auction = options.auction || (await readAuctionV2(cfg.rpc, cfg.book, m, h));
+  if (!auction) fail("ROUND_NOT_OPEN", "That round is not open in this room yet. Nothing was sent.");
+  if (value < auction.reserveBps || value > auction.maxBps) {
+    fail(
+      "BID_OUT_OF_RANGE",
+      `A bid of ${value} bps cannot be revealed in this round: it accepts ${auction.reserveBps} to ${auction.maxBps} bps. Nothing was sent.`,
+      { bps: value, reserveBps: auction.reserveBps, maxBps: auction.maxBps },
+    );
+  }
+
+  // The same refusal as v1's step 0b: a record that reached the chain is never replaced
+  // while the chain cannot be read to check it.
+  const existing = readRecordAt(recordKey(h, account, cfg.book));
+  const onChain = await readBidV2(cfg.rpc, cfg.book, m, h, account).catch(() => null);
+  if (existing && existing.txHash && !onChain) {
+    fail(
+      "CHAIN_UNREADABLE",
+      `This browser holds a bid of ${existing.bps} bps that was already broadcast for this round, and the chain cannot be read right now to check it. Refusing to replace it. Try again in a moment.`,
+      { existing },
+    );
+  }
+  if (onChain && onChain.committed) {
+    fail("ALREADY_SEALED", "This wallet already has a sealed bid in this round. Only one bid per wallet is allowed.", { existing });
+  }
+
+  // --- step 1: the salt carries the bid, and the seal ----------------------------------
+  const salt = saltFor(value, randomBytesOf(29));
+  const head = await blockRef(cfg.rpc).catch(() => null);
+  let ciphertext = "0x";
+  let seal: SealOutcome = { kind: "plain" };
+  if (auction.tlockRound !== 0) {
+    if (!head) {
+      fail("CHAIN_UNREADABLE", "The chain's newest block could not be read, so whether this round's timelock is still safe to seal to cannot be checked. Nothing was sent.");
+    }
+    const lag = Math.floor(Date.now() / 1000) - head.timestamp;
+    const s = sealBid({
+      tlockRound: auction.tlockRound,
+      commitEnd: auction.commitEnd,
+      ref: head,
+      salt: salt as `0x${string}`,
+      encrypt: (round, pt) => encrypt(round, pt),
+      randomBytes: randomBytesOf,
+    });
+    if (!s.sealed) {
+      ciphertext = toHexBytes(s.ciphertext);
+      seal = {
+        kind: "fallback",
+        tlockRound: auction.tlockRound,
+        reason: `this round's drand beacon is published ${-s.staleness.margin} s before its commit phase closes, so a sealed bid would be readable while bids are still being taken`,
+      };
+    } else if (lag > MAX_HEAD_LAG_SECONDS) {
+      ciphertext = toHexBytes(randomBytesOf(CIPHERTEXT_LEN));
+      seal = {
+        kind: "fallback",
+        tlockRound: auction.tlockRound,
+        reason: `the chain's newest block is ${lag} s behind this computer's clock, which would let the beacon arrive before the commit phase closes`,
+      };
+    } else {
+      ciphertext = toHexBytes(s.ciphertext);
+      seal = { kind: "sealed", tlockRound: auction.tlockRound, publishedAt: s.staleness.publishedAt, marginSeconds: s.staleness.margin };
+    }
+  }
+
+  // --- step 2: the commitment, from the contract, two nodes ------------------------------
+  const { commitment, confirmedBy } = await fetchCommitment(account, value, salt);
+
+  // --- step 3: the record, BEFORE the wallet ---------------------------------------------
+  const record: BidRecord = {
+    v: RECORD_VERSION,
+    book: cfg.book.toLowerCase(),
+    orderHash: h,
+    maker: m,
+    bidder: account,
+    bps: value,
+    salt,
+    commitment,
+    commitmentConfirmedBy: confirmedBy,
+    commitEnd: auction.commitEnd,
+    revealEnd: auction.revealEnd,
+    exclusiveEnd: auction.exclusiveEnd,
+    bond: auction.bond,
+    tokenIn: auction.tokenIn,
+    reserveBps: auction.reserveBps,
+    maxBps: auction.maxBps,
+    committedAt: head ? head.number : null,
+    committedAtMs: Date.now(),
+    txHash: null,
+    revealTx: null,
+    source: "generated",
+    state: "secret-written",
+    tlockRound: auction.tlockRound,
+    sealed: seal.kind === "sealed",
+  };
+  const stored = writeRecord(record);
+  if (!stored && !options.acceptUnstoredSecret) {
+    fail(
+      "STORAGE_BLOCKED",
+      seal.kind === "sealed"
+        ? "This browser is blocking site storage, so the bid secret could not be saved and nothing was sent. The timelock would open it for you, but keep the secret anyway: copy it first, or allow storage for this site."
+        : "This browser is blocking site storage, so the bid secret could not be saved and nothing was sent. This bid could only be revealed from the secret: copy it first, or allow storage for this site.",
+      { salt, bps: value, record },
+    );
+  }
+  record.storedLocally = stored;
+
+  // --- step 4: preflight, step 5: send ------------------------------------------------------
+  const data = encodeCommit(m, h, commitment, ciphertext, proof);
+  if (!options.skipPreflight) {
+    const revert = await preflight({ from: account, to: cfg.book, data }, 4000);
+    if (revert) {
+      record.state = "dead";
+      record.lastError = revert.name || revert.kind;
+      writeRecord(record);
+      fail("PREFLIGHT_REVERT", revert.sentence, { revert, record });
+    }
+  }
+  let txHash: string;
+  try {
+    txHash = await request("eth_sendTransaction", [{ from: account, to: cfg.book, data, gas: V2_GAS.commit }]);
+  } catch (e) {
+    const c = classifyRevert(e);
+    record.state = c.kind === "user-rejected" ? "secret-written" : "dead";
+    record.lastError = c.name || c.kind;
+    writeRecord(record);
+    fail(c.kind === "user-rejected" ? "USER_REJECTED" : "SEND_FAILED", c.sentence, { cause: e, record });
+  }
+  record.txHash = txHash;
+  record.state = "sealing";
+  writeRecord(record);
+  return { txHash, salt, bps: value, commitment, record, seal };
+}
+
+function toHexBytes(b: Uint8Array): string {
+  let out = "0x";
+  for (const x of b) out += x.toString(16).padStart(2, "0");
+  return out;
+}
+
+/** Reveal your own v2 bid from this browser's record. Same rules as v1's revealBid: the
+ *  deadline is the chain's to enforce, and only monotone refusals stop the send. */
+export async function revealBidInRoom(
+  { maker, orderHash }: { maker: string; orderHash: string },
+  options: WriteOptions = {},
+): Promise<{ txHash: string; bps: number }> {
+  const m = requireAddress(maker, "maker");
+  const h = requireBytes32(orderHash, "orderHash");
+  const account = await requireConnectedOnBase();
+  const record = pendingBidInRoom(h, account);
+  if (!record) fail("NO_SECRET", `No sealed bid for ${account} in this room in this browser.`);
+  const data = encodeReveal(m, h, requireBps(record.bps), requireBytes32(record.salt, "salt"));
+  if (!options.skipPreflight) {
+    const revert = await preflight({ from: account, to: cfg.book, data }, 1500);
+    if (revert && revert.name !== "RevealNotOpen" && revert.kind === "contract") {
+      if (revert.name === "AlreadyRevealed") {
+        record.state = "revealed";
+        writeRecord(record);
+      }
+      fail("PREFLIGHT_REVERT", revert.sentence, { revert, record });
+    }
+  }
+  let txHash: string;
+  try {
+    txHash = await request("eth_sendTransaction", [{ from: account, to: cfg.book, data, gas: options.gas || V2_GAS.reveal }]);
+  } catch (e) {
+    const c = classifyRevert(e);
+    fail(c.kind === "user-rejected" ? "USER_REJECTED" : "SEND_FAILED", c.sentence, { cause: e, record });
+  }
+  record.revealTx = txHash;
+  record.state = "revealing";
+  writeRecord(record);
+  return { txHash, bps: record.bps };
+}
+
+/**
+ * OPEN SOMEONE ELSE'S SEALED BID (§4.8, "Open the sealed bids").
+ *
+ * `revealFor` is permissionless: the plaintext came out of the public beacon, and the
+ * contract checks it against the bidder's own commitment, so the caller cannot change the
+ * bid, only open it. The result is order-independent (I-9), so who opens first does not
+ * matter. One transaction per bid: the Book has no batched form.
+ */
+export async function revealForBidder(
+  { maker, orderHash, bidder, bps, salt }: { maker: string; orderHash: string; bidder: string; bps: number; salt: string },
+  options: WriteOptions = {},
+): Promise<{ txHash: string }> {
+  const m = requireAddress(maker, "maker");
+  const h = requireBytes32(orderHash, "orderHash");
+  const who = requireAddress(bidder, "bidder");
+  const account = await requireConnectedOnBase();
+  const data = encodeRevealFor(m, h, who, requireBps(bps), requireBytes32(salt, "salt"));
+  if (!options.skipPreflight) {
+    const revert = await preflight({ from: account, to: cfg.book, data }, 1500);
+    if (revert && revert.name !== "RevealNotOpen" && revert.kind === "contract") {
+      fail("PREFLIGHT_REVERT", revert.sentence, { revert });
+    }
+  }
+  try {
+    return { txHash: await request("eth_sendTransaction", [{ from: account, to: cfg.book, data, gas: options.gas || V2_GAS.reveal }]) };
+  } catch (e) {
+    const c = classifyRevert(e);
+    fail(c.kind === "user-rejected" ? "USER_REJECTED" : "SEND_FAILED", c.sentence, { cause: e });
+  }
+}
+
+export type OpenRoomRoundArgs = OpenRoundArgs & { timelock?: boolean };
+
+export type OpenRoomRoundResult = OpenRoundResult & { tlockRound: number };
+
+/**
+ * OPEN A ROUND IN A ROOM, FROM THE BROWSER (§7, "Open a round").
+ *
+ * The same disclosure as v1's openRound: no order is shipped, so the round cannot be filled.
+ * Two v2 consequences follow from that, and both are the contract's, not this page's:
+ *
+ *  - NO MAKER BOND. A bond needs an order shipped to Aqua now (`NotShipped`), and the browser
+ *    ships nothing, so makerBond, offerToken and minOffer are all zero. The page says so.
+ *  - THE TIMELOCK IS ON BY DEFAULT (D-v2-6). `tlockRound = roundAt(T + M)` with T the
+ *    predicted timestamp of block `commitEnd + 1` for an open that lands in the next block, M
+ *    from config/drand.json's humanDemo margin. If the open lands later than that, bidders'
+ *    clients fall back as D-v2-13 says; the round still runs.
+ */
+export async function openRoundInRoom(args: OpenRoomRoundArgs = {}, options: WriteOptions = {}): Promise<OpenRoomRoundResult> {
+  const {
+    orderHash = randomSalt(),
+    router = ROUTER,
+    tokenIn = WETH,
+    commitBlocks = OPEN_DEFAULTS.commitBlocks,
+    revealBlocks = OPEN_DEFAULTS.revealBlocks,
+    exclusiveBlocks = OPEN_DEFAULTS.exclusiveBlocks,
+    reserveBps = OPEN_DEFAULTS.reserveBps,
+    maxBps = OPEN_DEFAULTS.maxBps,
+    bond = OPEN_DEFAULTS.bond,
+    timelock = true,
+  } = args;
+  const h = requireBytes32(orderHash, "orderHash");
+  for (const [name, v] of [["commitBlocks", commitBlocks], ["revealBlocks", revealBlocks], ["exclusiveBlocks", exclusiveBlocks]] as const) {
+    if (!Number.isInteger(v) || v <= 0) fail("BAD_ARGUMENT", `${name} must be a positive whole number of blocks, got ${v}`);
+  }
+  if (!Number.isInteger(reserveBps) || !Number.isInteger(maxBps) || reserveBps > maxBps || maxBps >= 10000) {
+    fail("BAD_ARGUMENT", `The round needs reserve <= max < 10000 bps. Got reserve ${reserveBps}, max ${maxBps}.`);
+  }
+  const account = await requireConnectedOnBase();
+  const existing = await readAuctionV2(cfg.rpc, cfg.book, account, h).catch(() => null);
+  if (existing) fail("ALREADY_OPENED", "This wallet has already opened a round against that order hash in this room. Nothing was sent.");
+
+  let tlockRound = 0;
+  if (timelock) {
+    const head = await blockRef(cfg.rpc).catch(() => null);
+    if (!head) fail("CHAIN_UNREADABLE", "The chain's newest block could not be read, so the timelock round cannot be chosen. Nothing was sent.");
+    const commitEnd = head.number + 1 + commitBlocks;
+    const T = head.timestamp + BASE_BLOCK_SECONDS_V2 * (commitEnd + 1 - head.number);
+    tlockRound = roundAt(T + TLOCK_MARGIN_SECONDS);
+  }
+
+  const data = encodeOpen(
+    h,
+    {
+      router: requireAddress(router, "router"),
+      commitBlocks,
+      revealBlocks,
+      tokenIn: requireAddress(tokenIn, "tokenIn"),
+      exclusiveBlocks,
+      reserveBps,
+      maxBps,
+      bond: BigInt(bond),
+      makerBond: BigInt(0),
+      offerToken: ZERO_ADDRESS_V2,
+      tlockRound,
+      minOffer: BigInt(0),
+    },
+    proof,
+  );
+  if (!options.skipPreflight) {
+    const revert = await preflight({ from: account, to: cfg.book, data }, 4000);
+    if (revert) fail("PREFLIGHT_REVERT", revert.sentence, { revert });
+  }
+  let txHash: string;
+  try {
+    txHash = await request("eth_sendTransaction", [{ from: account, to: cfg.book, data, gas: options.gas || V2_GAS.open }]);
+  } catch (e) {
+    const c = classifyRevert(e);
+    fail(c.kind === "user-rejected" ? "USER_REJECTED" : "SEND_FAILED", c.sentence, { cause: e });
+  }
+  return {
+    txHash,
+    maker: account,
+    orderHash: h,
+    reserveBps,
+    maxBps,
+    commitBlocks,
+    revealBlocks,
+    exclusiveBlocks,
+    unfillable: true,
+    generatedHash: args.orderHash === undefined,
+    tlockRound,
+  };
+}
+
+const BASE_BLOCK_SECONDS_V2 = 2;
+const ZERO_ADDRESS_V2 = "0x0000000000000000000000000000000000000000";
+
+/**
+ * The permissionless (maker, orderHash) calls on a v2 round: `checkOffer` (during the
+ * winner's window), `settle`, `claimBond`, `claimMakerBond`. Each is one transaction the
+ * contract decides; the page offers it and shows the sentence for whatever it refuses.
+ */
+export async function sendRoundCall(
+  fn: "checkOffer" | "settle" | "claimBond" | "claimMakerBond",
+  { maker, orderHash }: { maker: string; orderHash: string },
+  options: WriteOptions = {},
+): Promise<{ txHash: string }> {
+  const m = requireAddress(maker, "maker");
+  const h = requireBytes32(orderHash, "orderHash");
+  const account = await requireConnectedOnBase();
+  const data = encodeMakerHash(fn, m, h);
+  if (!options.skipPreflight) {
+    const revert = await preflight({ from: account, to: cfg.book, data }, 4000);
+    if (revert) fail("PREFLIGHT_REVERT", revert.sentence, { revert });
+  }
+  try {
+    return { txHash: await request("eth_sendTransaction", [{ from: account, to: cfg.book, data, gas: options.gas || V2_GAS.call }]) };
+  } catch (e) {
+    const c = classifyRevert(e);
+    fail(c.kind === "user-rejected" ? "USER_REJECTED" : "SEND_FAILED", c.sentence, { cause: e });
+  }
+}
+
+/** Create a room from the factory. The creator is just the address that paid (§5). */
+export async function createRoom(
+  { factory, inviteRoot, name }: { factory: string; inviteRoot: string; name: string },
+  options: WriteOptions = {},
+): Promise<{ txHash: string }> {
+  const f = requireAddress(factory, "factory");
+  const root = requireBytes32(inviteRoot, "inviteRoot");
+  const bytes = new TextEncoder().encode(name).length;
+  if (bytes === 0 || bytes > 64) fail("BAD_ARGUMENT", `A room name is 1 to 64 bytes; this one is ${bytes}.`);
+  const account = await requireConnectedOnBase();
+  const data = encodeCreateRoom(root, name);
+  if (!options.skipPreflight) {
+    const revert = await preflight({ from: account, to: f, data }, 4000);
+    if (revert) fail("PREFLIGHT_REVERT", revert.sentence, { revert });
+  }
+  try {
+    // No explicit gas: a Book deployment is ~14 KB of init code and the wallet's estimate is
+    // the honest number to show before the prompt.
+    return { txHash: await request("eth_sendTransaction", [{ from: account, to: f, data }]) };
+  } catch (e) {
+    const c = classifyRevert(e);
+    fail(c.kind === "user-rejected" ? "USER_REJECTED" : "SEND_FAILED", c.sentence, { cause: e });
+  }
 }
