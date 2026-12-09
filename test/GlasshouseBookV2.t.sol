@@ -2111,7 +2111,7 @@ contract GlasshouseBookV2MakerAttacksTest is BookV2Fixture {
 ///      of band, with the build Ignition deploys from; see `docs/design/v2.md`,
 ///      "Implementation notes (Phase 1)".
 contract GlasshouseRouterUntouchedTest is Test {
-    string internal constant ARTIFACT = "/artifacts/GlasshouseRouter.sol/GlasshouseRouter.json";
+    string internal constant ARTIFACT = "/out/GlasshouseRouter.sol/GlasshouseRouter.json";
 
     bytes32 internal constant SOURCES_DIGEST = 0xab199c42e9fbc626fc8ebdbac563268f6a4a3a37d15bc34a14270d3911b5ee71;
     uint256 internal constant SOURCE_COUNT = 69;

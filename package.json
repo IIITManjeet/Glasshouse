@@ -7,7 +7,7 @@
   "scripts": {
     "build": "npx hardhat compile",
     "test": "node scripts/run-checks.mjs",
-    "test:solidity": "npx hardhat test solidity",
+    "test:solidity": "forge build && npx hardhat test solidity",
     "size": "npx hardhat compile && node scripts/size-check.mjs",
     "test:js": "node --test test/js/*.test.js",
     "lint:page": "node scripts/lint-provenance.mjs",

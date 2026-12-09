@@ -56,7 +56,13 @@ export default defineConfig({
           "./config/rounds.json", "./config/rounds-v2.json", "./config/rounds-v2.fork.json",
           "./config/live-fill-v2.json", "./config/live-fill-v2.fork.json",
         ],
-        readFile: ["./config/deployments.json", "./config/auction.json"],
+        // The router's Forge artifact, for the I-10 pin in test/GlasshouseBookV2.t.sol. This
+        // runner does not read foundry.toml's fs_permissions, so without it the pin could only
+        // pass under `forge test`. `test:solidity` runs `forge build` first to write the file.
+        readFile: [
+          "./config/deployments.json", "./config/auction.json",
+          "./out/GlasshouseRouter.sol/GlasshouseRouter.json",
+        ],
       },
     },
   },
