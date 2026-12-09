@@ -315,10 +315,24 @@ has it). Run it after every rehearsal:
 node scripts/verify-run.mjs --rpc http://127.0.0.1:8545 --factory <fork factory> --from <fork block>
 ```
 
-Still to run before asking for approval: one rehearsal with every piece together on the
-same fork. The real keeper with the levers above, then `verify-run.mjs --factory` over
-the activity it produced. Its log is what the approval is read from. The subgraph
-handlers pass under matchstick (Phase 4) but have not indexed a fork.
+### Every piece together, and the site (Phase 6)
+
+The rehearsal the approval is read from: on one fork, the Ignition deploy, the real keeper
+with the levers above, the site's own room path, and `verify-run.mjs --factory` over all of it
+(12 of 12). The site's path runs the functions the room pages call, from `web/lib/bid.ts`,
+with anvil dev accounts standing in for the wallet:
+
+```sh
+node scripts/rehearse-site-v2.mjs --rpc http://127.0.0.1:8545 --factory <fork factory>
+```
+
+It makes an invite-only room, has a stranger refused before the wallet, seals two bids to the
+real drand beacon, has the stranger decrypt and open both, and settles. The pages themselves
+read a fork with `?rpc=<fork>&factory=<fork factory>&from=<a block after the fork point>`;
+without `from`, a log scan reaching below the fork point is proxied upstream by anvil.
+
+**The log: [`docs/archive/v2-full-rehearsal.md`](./docs/archive/v2-full-rehearsal.md).**
+The subgraph handlers pass under matchstick (Phase 4) but have not indexed a fork.
 
 ## v2.4 Stop. User approval.
 
@@ -330,17 +344,20 @@ Read the rehearsal log. Deploy only on an explicit, written instruction (D-v2-11
 node scripts/preflight.mjs 8453
 npx hardhat ignition deploy ignition/modules/GlasshouseV2.ts --network base \
   --parameters ignition/parameters/chain-8453.json
-npx hardhat verify --network base <factory> 0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a
+npx hardhat verify --network base <factory> \
+  0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a 0x5c3baE054e8b4915a13726B397b1AeA864247DBf
 npx hardhat verify --network base <public room> \
   0x0000000000000000000000000000000000000000000000000000000000000000 \
-  0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a
+  0x1111113CCf1426A8E30e2bfF5E005d929bF6a90a 0x5c3baE054e8b4915a13726B397b1AeA864247DBf
 ```
 
 Preflight now checks the factory's Aqua argument has code and matches
 `config/deployments.json`. The public room is created by the factory, so it is verified with
-the constructor arguments the factory passed, `(bytes32(0), aqua)`. Then record the factory,
-the public room and the deploy block in `config/deployments.json` (`base.v2`), in this file
-and in `subgraph/README.md`; run `node scripts/preflight.mjs 8453` again, which now reads the
+the constructor arguments the factory passed, `(bytes32(0), aqua, router)`; both constructors
+take the router since D-v2-14 pinned each Book to one. Then record the factory, the public
+room and the deploy block in `config/deployments.json` (`base.v2`), in `web/lib/deployments.ts`
+(`V2`; `test/js/book-v2.test.js` fails until the two agree), in this file and in
+`subgraph/README.md`; run `node scripts/preflight.mjs 8453` again, which now reads the
 deployed factory's `aqua()` back; and generate the v2 round table:
 
 ```bash
@@ -357,7 +374,13 @@ schema and refuses the v0.9 deployment.
 
 ## v2.7 Site (after approval)
 
-Point `NEXT_PUBLIC_SUBGRAPH_URL` at the v2 version. The public room becomes the front page.
+The rooms pages need nothing more than `web/lib/deployments.ts` (v2.5): with a real factory
+there, `/rooms` lists rooms from its logs. Set `NEXT_PUBLIC_SUBGRAPH_V2_URL` to the v2 version's
+Studio query URL so `/rooms` reads the index (and counts auctions) instead.
+
+Then the live board. Point `NEXT_PUBLIC_SUBGRAPH_URL` at the v2 version only together with the
+v1 board's id change: `web/lib/subgraph.ts` `auctionId` must grow the Book prefix the 2.0.0
+schema uses, or every timeline lookup misses. The public room becomes the front page.
 Re-emit `/evidence` with `verify-run.mjs --emit --factory <factory> --book <v1 Book>`, so the
 legacy room is verified beside the new ones.
 
