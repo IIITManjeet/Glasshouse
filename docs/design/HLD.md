@@ -319,6 +319,24 @@ taker: the taker's worst case is the maker's own declared maximum.
 - **The chain's sequencer orders the last commit block.** Base has a single sequencer
   that could drop commits at `commitEnd`. No auction format fixes this.
 
+**v2 adds two, and closes one** (`docs/design/v2.md`; built and rehearsed, not deployed):
+
+- **drand, for timelock-sealed bids.** A threshold of the League of Entropy's operators
+  (12 of 22 at quicknet's launch, documented, not live-verified) could decrypt every sealed
+  bid before bidding closes, which returns the round to open bidding; no funds move because
+  of it. If the network stalls, nobody can decrypt in time and every bidder must reveal
+  their own, as in v1. The contract never reads the ciphertext and does not verify drand
+  (D-v2-8); the bidder's own commitment is what a decrypted bid is checked against (v2.md
+  §4.2, §4.5, §4.6).
+- **The maker bond rests on four reads of Aqua.** A bonded round's offer is checked against
+  Aqua's `rawBalances`, the maker's wallet and its allowance, only during the winner's
+  window (v2.md §3.1). It trusts Aqua to report those truthfully, and it cannot catch a maker
+  who docks in the window's last block after the last check.
+- **Closed: the maker's choice of router.** Each v2 Book is pinned to one router at
+  construction and refuses any other (`WrongRouter`, D-v2-14), so a maker can no longer
+  point an auction at a router that reports a fill that never happened. The deployed v1
+  Book still lets a maker name any router, and cannot be patched.
+
 ---
 
 ## 7. Key flows

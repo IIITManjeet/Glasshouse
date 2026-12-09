@@ -23,7 +23,7 @@ Earlier logs, still valid for what they cover: [`v2-fork-rehearsal.md`](./v2-for
 | Keeper | the real `scripts/keeper.ts`, `KEEPER_BOOK=v2 DRY_RUN=1`, the levers of DEPLOY.md v2.3 (K=4, 30/30/15, bond 0.00002 WETH, 2 visitors, dock round 2, open round 4 ten blocks late) | 4 rounds, every expected outcome, below |
 | Site | `scripts/rehearse-site-v2.mjs`: the page's own `bid.ts` room functions, wallet replaced by anvil dev accounts | invite-only room, 10 checks passed, below |
 | Verifier | `scripts/verify-run.mjs --factory <factory> --from 68217060` | **12 passed, 0 failed, 0 not applicable** |
-| Pages | the static export served locally, `/rooms`, `/rooms/new`, `/room` with `?rpc=&factory=&from=`, shot with `scripts/shoot-screens.mjs` at 1440 and 390 px | no horizontal overflow at either width; `docs/screenshots/v2-*.png` |
+| Pages | the static export served locally, `/rooms`, `/rooms/new`, `/room` for both rooms with `?rpc=&factory=&from=`, shot with `scripts/shoot-screens.mjs` at 1440 and 390 px | the rig's `scrollWidth` check: "no horizontal overflow at any width", for both rooms; `docs/screenshots/v2-*.png` |
 | Escrow | `WETH.balanceOf(room)` on the fork after everything | **0** in both rooms |
 
 Not covered, still: the subgraph has not indexed a fork. Its handlers pass under matchstick
@@ -32,32 +32,49 @@ Not covered, still: the subgraph has not indexed a fork. Its handlers pass under
 ## The keeper, on the public room
 
 Same shape as the 2026-10-08 session, on a fresh fork and the post-D-v2-14 contracts (unrevealed
-bonds burned, the router pinned). Key lines:
+bonds burned, the router pinned). The lines below are every line of the keeper's log matching
+`ROUND`, `openNext`, `settleAndOpenNext`, `revealFor`, `settled:`, `claimMakerBond`,
+`MakerDefaulted`, `FALLBACK` or `Session over`, in order and unedited. A round's settlement and
+its maker-bond claim are printed under the next round's heading, because the keeper settles
+round N in the same call that opens round N+1.
 
 ```
   ROUND 0  0x7db4cef8…  (session round 1, queue index 0)
     openNext -> opened in block 68217210 (notBefore 68217210, on time)
+    revealFor house: decrypted 161 bps (block 68217247)
     revealFor 0x70997970C51812dc3A010C7d01b50e0d17dc79C8: decrypted 400 bps (block 68217248)
     revealFor 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC: decrypted 250 bps (block 68217249)
-    round 0 settled: winner 0x70997970… at 250 bps, winnerForfeited false, makerDefaulted false
+  ROUND 1  0xc47cb737…  (session round 2, queue index 1)  [rehearsal: dock in window]
+    round 0 settled: winner 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 at 250 bps, winnerForfeited false, makerDefaulted false
+    settleAndOpenNext -> opened in block 68217286 (notBefore 68217286, on time)
       claimMakerBond: 0.000006 WETH to the maker, slashed false
-
-  ROUND 1  0xc47cb737…  [rehearsal: dock in window]
+    revealFor house: decrypted 138 bps (block 68217323)
+    revealFor 0x70997970C51812dc3A010C7d01b50e0d17dc79C8: decrypted 400 bps (block 68217324)
+    revealFor 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC: decrypted 250 bps (block 68217325)
     MakerDefaulted: reason 1 (not shipped or docked), observed 0, required 1000000
-    round 1 settled: winner 0x70997970… at 250 bps, winnerForfeited false, makerDefaulted true
+  ROUND 2  0x1312a619…  (session round 3, queue index 2)
+    round 1 settled: winner 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 at 250 bps, winnerForfeited false, makerDefaulted true
+    settleAndOpenNext -> opened in block 68217362 (notBefore 68217362, on time)
       claimMakerBond by the winner, visitor A: 0.000006 WETH, slashed true
-
-  ROUND 3  0x4aa70003…  [rehearsal: opened late]
+    revealFor house: decrypted 168 bps (block 68217399)
+    revealFor 0x70997970C51812dc3A010C7d01b50e0d17dc79C8: decrypted 400 bps (block 68217400)
+    revealFor 0x3C44CdDdB6a900fa2b585dd299e03d12FA4293BC: decrypted 250 bps (block 68217401)
+  ROUND 3  0x4aa70003…  (session round 4, queue index 3)  [rehearsal: opened late]
+    round 2 settled: winner 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 at 250 bps, winnerForfeited false, makerDefaulted false
     settleAndOpenNext -> opened in block 68217448 (notBefore 68217438, 10 late)
     D-v2-13 FALLBACK (house): drand round 34677085 is published at 1796834619, 10 s before commitEnd (1796834629).
-    D-v2-13 FALLBACK (visitor A): …   D-v2-13 FALLBACK (visitor B): …
-    round 3 settled: winner 0x70997970… at 250 bps, winnerForfeited false, makerDefaulted false
-
+    D-v2-13 FALLBACK (visitor A): drand round 34677085 is published at 1796834619, 10 s before commitEnd (1796834629).
+    D-v2-13 FALLBACK (visitor B): drand round 34677085 is published at 1796834619, 10 s before commitEnd (1796834629).
+      claimMakerBond: 0.000006 WETH to the maker, slashed false
+    round 3 settled: winner 0x70997970C51812dc3A010C7d01b50e0d17dc79C8 at 250 bps, winnerForfeited false, makerDefaulted false
+      claimMakerBond: 0.000006 WETH to the maker, slashed false
   Session over: 4 round(s). Table cursor at 4.
 ```
 
-Every bidder bond came back through `claimBond` on all four rounds (house, visitor A, visitor B,
-0.00002 WETH each).
+The house's own sealed bid is opened by the keeper too, but the house bids from the keeper's
+account, so only the six visitor reveals count as opened by someone else. Every bidder bond came
+back through `claimBond` on all four rounds (house, visitor A, visitor B, 0.00002 WETH each).
+On round 3 nobody could open anyone's bid: each bidder revealed their own (D-v2-13).
 
 ## The site, on an invite-only room
 
@@ -134,9 +151,11 @@ three bonds returned to the maker. The invite-only room's page
 220 bps clearing price.
 
 The first captures sat on "Reading the room" past a 20 s settle. Measured rather than fixed
-blind: the room's own reads took 21 to 83 ms, and the `AuctionOpened` log scan failed with
-HTTP 429. A `getLogs` span reaching below the fork point is proxied by anvil to the upstream
-public endpoint, which was rate limiting. The scan had no reason to reach there (nothing v2
+blind, and measured again for this log: an `eth_call` to the room answers in about 3 ms, while
+an `eth_getLogs` on the factory over blocks 68,215,808 to 68,216,008 (below the fork point)
+took 6.6 s and came back as `Fork Error: ... Max retries exceeded HTTP error 429 ... "request
+limit reached"`. anvil proxies a span below its fork point to the upstream public endpoint,
+which was rate limiting. The scan had no reason to reach there (nothing v2
 exists below the factory's block), so v2 scans now take a floor: `?from=` on a fork, the
 factory's deploy block on mainnet (`scanFloor()` in `web/lib/deployments.ts`). With it the same
 pages loaded inside the settle time.
@@ -146,6 +165,19 @@ pages loaded inside the settle time.
 - The contracts are unchanged since the KupiaSec fix (df49f91); this run exercised that tree.
 - `web/lib/deployments.ts` and `config/deployments.json` still hold zero for the factory and the
   public room. Step 5 fills both; `test/js/book-v2.test.js` fails if they disagree.
+- After the Ignition deploy, `npm test` failed one test: the I-10 router pin
+  (`test/GlasshouseBookV2.t.sol`, `GlasshouseRouterUntouchedTest`) reported "the path
+  artifacts\GlasshouseRouter.sol\GlasshouseRouter.json is not allowed to be accessed". Hardhat's
+  compile for the deploy had rewritten `artifacts/` and removed the Forge artifact the pin
+  reads (`foundry.toml` pointed Forge at `artifacts/` too). Measured: Hardhat removes every
+  folder in `artifacts/` it did not write on every compile, even one that compiles nothing,
+  And with the file put back, the Hardhat runner still refused the read: its `fsPermissions`
+  in `hardhat.config.ts` never listed the artifact (it does not read `foundry.toml`), so this
+  pin had only ever passed under `forge test`, never under `npm test`. Fixed without touching
+  what the pin checks: Forge writes to `out/`, the test reads from there, `hardhat.config.ts`
+  grants that one file, and `test:solidity` runs `forge build` first. The pin passes with its digest
+  unchanged, and fails (`router sources changed`) when one comment line is appended to
+  `GlasshouseRouter.sol`.
 - The compiler warns that `_offerFailure`'s `router` parameter shadows the immutable `router`
   (`GlasshouseBookV2.sol:655`). Harmless (the parameter is the auction's router, which D-v2-14
   pins equal to the immutable), noted so nobody is surprised by it at deploy.

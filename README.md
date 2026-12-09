@@ -326,8 +326,10 @@ runs all three and reports each).
 
 - The router's `AQUA()` returns the real Aqua. `commitmentFor()` on the deployed Book is
   byte-identical to a local `keccak256(abi.encodePacked(...))`. `outcome()` on an unopened auction
-  returns `None`, so an order carrying the gate with no auction open stays fillable as a plain
-  limit order.
+  returns `None`, so the gate itself prices an order with no auction open as a plain limit
+  order. The whole order is fillable then only if it carries no fill hook: every keeper round
+  sets `postTransferIn` to the Book, which reverts `NotRouter()` until the auction is opened, so a
+  keeper order cannot be taken before its round starts (F-v2-1, `docs/design/v2.md` §10).
 - **One complete auction ending in a fill, with real money.** Order `0x58296d32…`, run by
   `scripts/run-live-fill.ts` against `router.hash(order)` for an order really shipped to Aqua. The
   winner revealed 400, the rival 250, it cleared at **250 — the rival's bid, not the winner's** —
@@ -422,120 +424,62 @@ permanent public data, so anyone can recompute it at any time.
 
 ## Future work
 
-**Nothing in this section is built, and the site does not mention any of it.** It is written down
-because the shape of each item is already decided by constraints this repo has — and because a
-project that knows what it deferred is easier to trust than one that presents everything it
-shipped as everything it intended. In the order we would do them:
+### Built in v2, not deployed
 
-### 1. Invite-only playgrounds
+v2 is a second deployment beside the v1 Book, because the v1 Book has no upgrade path: a factory
+that makes one Book per **room**, a v2 Book with a maker-side bond, rounds that open themselves,
+invite lists and timelock-sealed bids, one subgraph over every room, the room pages on the site,
+and a keeper and verifier that run all of it. The build plan and every decision are in
+[`docs/design/v2.md`](./docs/design/v2.md); the decisions in the user's words are D-v2-1 to
+D-v2-14 in [`DECISIONS.md`](./DECISIONS.md).
 
-Private groups where you invite friends and run your own auctions. The Book has no owner and no
-upgrade path, so a room cannot be a feature added to it: **one Book per room, from a factory**, and
-one subgraph that indexes every room ever opened through a template data source. Full design
-below.
+**It is not on Base.** It has been rehearsed end to end on a fork of Base, keeper, site and
+verifier together (12 of 12 checks, both rooms' escrow back to zero:
+[`docs/archive/v2-full-rehearsal.md`](./docs/archive/v2-full-rehearsal.md)), and it goes to
+mainnet only on explicit approval after that log has been read (D-v2-11). Nothing in this
+section is a claim about a live deployment.
 
-### 2. Rounds that open themselves
+What each piece does, and what it still does not prove:
 
-**No contract on any EVM chain runs by itself.** A contract executes only when somebody sends it a
-transaction, so the only real question is *who sends that transaction, and why they bother*.
+- **Rooms** (`GlasshouseBookFactory`, `/rooms`). One Book per room, no owner, no admin, separate
+  escrow. Invite-only rooms take a Merkle root at creation; only members open or queue rounds and
+  bid, and anyone can reveal, settle, claim, and open a round a member already queued. *Not proven:* that anyone wants rooms. "Invite-only" is
+  the honest word, not "private": a room's activity is public on Basescan, and the address list
+  lives off chain with whoever made it.
+- **A maker-side bond and the offer check.** A bonded round opens only if its order is shipped
+  to Aqua with the promised depth, and anyone can check the offer during the winner's window; a
+  failed check sends the bond to the winner. *Not proven:* that the house's bond size
+  (three rounds of a bidder's gas) is the right number, and a maker who docks in the last block
+  of the window after the last check is not caught. The FAQ says so.
+- **Rounds that open themselves.** A maker enqueues a funded batch; anyone may open the next round
+  after its `notBefore` and collect the maker's tip. *Not proven:* that a stranger will, for a
+  tip; until then the house keeper is the opener. No contract runs by itself: what changed is
+  that the maker's process runs once per batch instead of once per round.
+- **Timelock-sealed bids** (drand quicknet). Bids are encrypted to a beacon published just after
+  bidding closes, so anyone can open them and nobody has to come back to reveal. *Not proven:*
+  more than drand's own threshold, which is documented, not live-verified; if it stalls, bidders
+  reveal their own, as in v1.
+- **Two maker attacks on v1, closed in v2** (KupiaSec): unrevealed bonds are burned rather than
+  paid to the maker, and each Book is pinned to one router. The deployed v1 Book has both, and
+  cannot be patched; see "What is proven, and what is not".
 
-Glasshouse already has half the answer: `open()` has no access control, so **any wallet can open
-its own round**, and the site does exactly that from the browser. What remains is that a
-*fillable* round needs a maker who has shipped a real SwapVM order to Aqua — and that is not a gap
-automation closes; it is what a maker is. Our keeper stands in for one because this is a
-demonstration with no real order flow. Two designs close the rest, both needing a new Book:
+### Still future
 
-- **Settlement opens the next round.** `settle()` opens round N+1 in the same transaction that
-  closes round N. The cost falls on somebody already paying gas, and if nobody settles, nothing
-  opens — which is what an idle venue should look like.
-- **An incentivised opener.** `openNext()` callable by anyone, paying a small tip out of the
-  maker's surplus — the same shape as a liquidation keeper, for the same reason.
-
-A scheduled executor (Chainlink Automation, Gelato, a cron job) calling `open()` needs no contract
-change, but it is still off-chain execution moved onto infrastructure: an improvement in
-reliability and none in decentralisation, and it should not be described as the latter.
-
-### 3. A maker-side bond
-
-Bidders post bonds; the maker posts nothing, so a maker can open an auction against an order they
-never ship. The contract already refuses to mark a winner forfeited without positive evidence that
-somebody else filled, so the hole is real and the contract is honest about it. Playgrounds make
-this sharper: a stranger's room opening auctions against orders that never ship is exactly the
-attack, so this is a prerequisite for letting anyone open a room.
-
-### 4. ~~`web/lib/bid.js` and `chain.js` to TypeScript~~ — done after submission
-
-Deliberately **not** done before submission: a large diff with no observable benefit to a reader,
-on the one flow that has to work live. Done since as a pure refactor: [`web/lib/bid.ts`](./web/lib/bid.ts)
-and [`web/lib/chain.ts`](./web/lib/chain.ts), covered by `test/js/bid.test.js` and
-`test/js/chain.test.js`, which check every calldata, return value and revert against the compiled
-ABI and the commitment against `GlasshouseBook.commitmentFor`. The same tests pass against the
-JavaScript they replaced.
-
-### 5. Messari conformance, or a written refusal of it
+#### 1. Messari conformance, or a written refusal of it
 
 `subgraph/` follows Messari naming conventions, but conformance is not claimed. Either the schema
 grows a way to say "not applicable", or this stays a documented divergence. What it must not
 become is invented numbers.
 
-<details>
-<summary><b>Invite-only playgrounds, in detail</b></summary>
+#### 2. One board
 
-**The constraint that settles the design.** `GlasshouseBook` has no owner, no admin and no upgrade
-path, and its parameters are immutable after `open`. Any private group is a **new deployment**,
-not a flag. Three ways to get rooms, and the choice is not close:
+The v1 board and the v2 room pages are separate on purpose while only v1 is deployed (Phase 6
+notes in `docs/design/v2.md`). Once the public room is live, it becomes the front page and the
+two merge (DEPLOY.md v2.7).
 
-1. **One Book per room, from a factory.** `create()` deploys a fresh Book and makes the caller its
-   maker. The Book is small (`npm run size`), so on Base a room is cheap to open. Rooms are
-   genuinely isolated: separate storage, separate bonds, independent parameters, and a bug in one
-   room cannot reach another.
-2. **A `roomId` mapping in a v2 Book.** One address to index, but a new deployment anyway, with
-   every room on one storage layout and one bug surface. Cheaper to index, worse to trust.
-3. **Rooms as a UI filter over the public Book.** Cheapest and dishonest: nothing would be private.
-
-**(1).** It needs no new trust in the auction, and the cost it imposes — many contracts to index —
-is the problem subgraph templates exist to solve.
-
-**Membership is a merkle root, not a list.** The creator posts one `bytes32` root of invited
-addresses at `create()`; `commit` takes a proof. One storage slot regardless of how many friends,
-and the invite you send is their proof.
-
-**A symmetry worth stating.** SwapVM's identity gate, `0x2d`, asks *who you are*; `0x2e` asks *what
-it is worth*. A playground uses both, each for what it is good at: **`0x2d` decides who may enter
-the room; `0x2e` decides who wins inside it.** The identity gate was never the enemy — using it to
-set a price was.
-
-**What "private" can and cannot mean.**
-
-- **Bid values are already private until reveal.** Commit-reveal does that today.
-- **Membership can be genuinely gated.** Only invited addresses could commit.
-- **Room activity is public, and cannot be otherwise.** Anyone can read the Book's logs on
-  Basescan.
-
-So the honest word is **invite-only**, not private.
-
-**Why this is the strongest Graph story available.** `subgraph/subgraph.yaml` has one
-`dataSources` entry and no `templates` block. Rooms change that: the factory's room-created event
-calls `dataSource.create()`, and one subgraph indexes every room ever opened, including rooms that
-did not exist when it was deployed — something no direct `eth_call` reader can do, because it
-cannot follow a contract it was not compiled knowing about. A bidder's record — sealed versus
-opened — then aggregates across rooms, derived from logs rather than asserted.
-
-**The order we would build it in** — each phase shippable on its own, each useless without the one
-above it:
-
-| Phase | What | Why it is this size |
-|---|---|---|
-| **1** | `GlasshouseBookFactory` — deploys the **existing, unchanged** Book and emits `RoomCreated` | The Book is already written and deployed; a factory that changes nothing about the auction is the cheapest way to get many of them. |
-| **2** | A `templates:` data source, so one subgraph indexes every room ever opened | The hard and novel part, and the reason to do this at all. |
-| **3** | `/rooms`, a create flow, and a room-scoped board | Mostly routing: the board already reads a Book address. |
-| **4** | A v2 Book with merkle-gated `commit`, invite links, and a maker-side bond | A new contract with new tests and a new deployment, holding other people's bonds. The one phase not to rush. |
-| **5** | Extend `verify-run.mjs` and `cross-check-subgraph.mjs` to walk many Books | The proofs are the product. A room nobody independently replays is not a Glasshouse room. |
-
-**Phases 1–3 are the honest first milestone**: public rooms, bond 0, no gate — proving the indexing
-architecture without touching the bond path or claiming a privacy property we cannot deliver.
-
-</details>
+`web/lib/bid.js` and `chain.js` to TypeScript, item 4 of this list at submission, was done after
+it: [`web/lib/bid.ts`](./web/lib/bid.ts) and [`web/lib/chain.ts`](./web/lib/chain.ts), covered by
+`test/js/bid.test.js` and `test/js/chain.test.js`.
 
 ---
 

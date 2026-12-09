@@ -602,8 +602,9 @@ cast logs --address ${BOOK} --from-block <opened> --to-block <exclusiveEnd> --rp
         {/* Lifted: docs/design/v2.md §4.6, D-v2-8. */}
         <Q id="tlock-onchain">
           <P>
-            It could. The BLS12-381 precompiles are live on Base, and a pairing check costs about
-            100,000 gas per proof. It would change nothing the contract decides. A wrong plaintext
+            It could. The BLS12-381 precompiles are live on Base, and a proof would cost over
+            100,000 gas: about 103,000 for the pairing check, plus hashing the round onto the
+            curve. It would change nothing the contract decides. A wrong plaintext
             is already caught by the commitment check, so an off-chain decryptor cannot lie; and
             whether nobody revealed because drand withheld or because a ciphertext was garbage,
             bidders self-reveal or forfeit either way. So it is left out, on purpose (D-v2-8).
@@ -675,9 +676,10 @@ cast logs --address ${BOOK} --from-block <opened> --to-block <exclusiveEnd> --rp
         <Q id="rooms-invite">
           <P>
             The creator pastes a list of addresses; the page builds a Merkle tree from it, the way
-            OpenZeppelin&rsquo;s tools do, and creates the room with only the root. Members open
-            rounds and bid; revealing, settling and every claim stay open to anyone, so a room can
-            never get stuck. Each member gets their own link carrying their proof, and the Book
+            OpenZeppelin&rsquo;s tools do, and creates the room with only the root. Only members
+            can open or queue a round and bid. Revealing, settling, every claim, and opening the
+            next round a member has already queued stay open to anyone, so a room can never get
+            stuck. Each member gets their own link carrying their proof, and the Book
             checks the proof against the address that sends the transaction, so a forwarded link is
             useless to anyone else.
           </P>
