@@ -372,11 +372,25 @@ forge test --match-test test_GenerateRoundsV2Table -vv   # writes config/rounds-
 
 ## v2.6 Subgraph v2 (after approval)
 
-`graph codegen && graph build && graph test`, deploy to Studio as a new version, publish to
-the network (an Arbitrum One transaction, as before), wait for sync, then run
+`graph codegen && graph build && graph test`, deploy to Studio as a **new subgraph,
+`glasshouse-v2`**, not a new version of `glasshouse`, publish it to the network (an Arbitrum
+One transaction, as before), wait for sync, then run
 `scripts/cross-check-subgraph.mjs --id <v2 subgraph id> --factory <factory> --book <v1 Book>`
 against it. It matches auctions by the subgraph's Book-prefixed id, so it needs the 2.0.0
 schema and refuses the v0.9 deployment.
+
+Why a new subgraph (decided 2026-12-10): the live site reads
+`.../glasshouse/version/latest`, a pointer that follows the newest version. A 2.0.0 version of
+`glasshouse` would move the live v1 board onto Book-prefixed ids its `auctionId` cannot find,
+before v2.7 has changed it. As `glasshouse-v2`, v1 keeps its index until the board moves, and
+the rooms read theirs from `NEXT_PUBLIC_SUBGRAPH_V2_URL`.
+
+```sh
+cd subgraph
+npx graph codegen && npx graph build
+npx graph test -d          # Windows: Docker (matchstick has no Windows binary)
+npx graph deploy glasshouse-v2 --version-label v2.0.0
+```
 
 ## v2.7 Site (after approval)
 
