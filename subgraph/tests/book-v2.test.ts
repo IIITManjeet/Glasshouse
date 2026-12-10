@@ -12,7 +12,7 @@
 //     (enqueue, withdraw, openNext skipping a withdrawn entry, as _nextQueued does).
 //
 // Blocks as in book.test.ts: opened at 1000, commitBlocks 30, revealBlocks 30,
-// exclusiveBlocks 15. The factory address is FACTORY_ADDRESS, the Phase 2 placeholder,
+// exclusiveBlocks 15. The factory address is FACTORY_ADDRESS, the deployed factory,
 // because the mapping keys Protocol by that constant.
 
 import { Address, BigInt, Bytes, ethereum } from "@graphprotocol/graph-ts";

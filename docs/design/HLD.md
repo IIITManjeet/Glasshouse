@@ -319,7 +319,7 @@ taker: the taker's worst case is the maker's own declared maximum.
 - **The chain's sequencer orders the last commit block.** Base has a single sequencer
   that could drop commits at `commitEnd`. No auction format fixes this.
 
-**v2 adds two, and closes one** (`docs/design/v2.md`; built and rehearsed, not deployed):
+**v2 adds two, and closes one** (`docs/design/v2.md`; deployed on Base 2026-12-10, no round run yet):
 
 - **drand, for timelock-sealed bids.** A threshold of the League of Entropy's operators
   (12 of 22 at quicknet's launch, documented, not live-verified) could decrypt every sealed

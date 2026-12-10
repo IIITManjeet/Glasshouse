@@ -27,8 +27,9 @@ each one is in [`run.md`](./docs/archive/run.md).
   lost the blocks of casts that restated every signature by hand.
 
 ### Added
-- **v2, built and rehearsed on a fork of Base, not deployed** (`docs/design/v2.md`; it goes
-  to mainnet only on explicit approval, D-v2-11):
+- **v2** (`docs/design/v2.md`), rehearsed on a fork of Base and deployed on explicit
+  instruction (D-v2-11) on 2026-12-10: factory `0x4Dc5824A28958aC7971047bafe1912893AAB1C59`, public room `0xB2C83500cac74855da5bBae2FEe92D69A506020d`, from block
+  68,425,345. No round has run on it yet, and the v2 subgraph is not published:
   - `GlasshouseBookFactory` and `GlasshouseBookV2`: one Book per room, no owner, an
     optional invite Merkle root gating `open`, `enqueue` and `commit`; a maker bond with
     `checkOffer` in the winner's window; `enqueue`, `openNext` and `settleAndOpenNext` so

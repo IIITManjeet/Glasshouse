@@ -21,8 +21,12 @@ Aqua activity, so it is a fallback and not the plan.
 
 Both contracts are on Base mainnet (8453) from block 50,965,408.
 
-**v2 (the room factory and the public room) is not deployed.** It has been rehearsed on a
-local fork only, and goes to mainnet only on explicit approval after that log has been read.
+**v2 is deployed, and no round has run on it yet.** On explicit instruction (D-v2-11),
+2026-12-10: `GlasshouseBookFactory` [`0x4Dc5824A28958aC7971047bafe1912893AAB1C59`](https://basescan.org/address/0x4Dc5824A28958aC7971047bafe1912893AAB1C59) from
+block 68,425,345, and the public room [`0xB2C83500cac74855da5bBae2FEe92D69A506020d`](https://basescan.org/address/0xB2C83500cac74855da5bBae2FEe92D69A506020d),
+created in block 68,425,369. Both checked on chain after the deploy: code equal to the build,
+`aqua()` and `router()` equal to the config, the room's invite root zero (public). Not yet
+done: source verification, the v2 subgraph, the first keeper session (v2.5 to v2.8).
 See [v2: the room factory and the public room](#v2-the-room-factory-and-the-public-room).
 
 **Two environment variables on the Vercel project**, both optional and both public by
@@ -337,6 +341,8 @@ The subgraph handlers pass under matchstick (Phase 4) but have not indexed a for
 ## v2.4 Stop. User approval.
 
 Read the rehearsal log. Deploy only on an explicit, written instruction (D-v2-11).
+
+Given 2026-12-10. The deploy in v2.5 ran the same day, signed by the developer.
 
 ## v2.5 Base mainnet deploy (after approval)
 

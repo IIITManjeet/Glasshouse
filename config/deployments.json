@@ -18,11 +18,12 @@
             "source": "ignition/deployments/chain-8453/deployed_addresses.json"
         },
         "v2": {
-            "status": "not deployed; placeholders until DEPLOY.md v2 step 5, after approval",
+            "status": "deployed 2026-12-10 on explicit instruction (D-v2-11); factory tx 0x60eef321e37dd27fc2ef73f4c1770a2fe3c552ad1d68a7b35e39db14f873aed7, public room created in tx 0x050509507892977103bdc19b196a899ba274d49e132f3ff54ce52361b039152a",
             "router": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
-            "factory": "0x0000000000000000000000000000000000000000",
-            "publicRoom": "0x0000000000000000000000000000000000000000",
-            "deployBlock": 0
+            "factory": "0x4Dc5824A28958aC7971047bafe1912893AAB1C59",
+            "publicRoom": "0xB2C83500cac74855da5bBae2FEe92D69A506020d",
+            "deployBlock": 68425345,
+            "source": "ignition/deployments/chain-8453/deployed_addresses.json"
         }
     }
 }

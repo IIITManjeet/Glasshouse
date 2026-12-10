@@ -554,12 +554,12 @@ cast logs --address ${BOOK} --from-block <opened> --to-block <exclusiveEnd> --rp
         {/* Lifted: DEPLOY.md v2 "The approval gate (D-v2-11)" and config/deployments.json. */}
         <Q id="v2-status">
           <P>
-            Not on Base yet. v2 is a new Book and a factory that makes one Book per room; the v1
-            Book the live board runs on has no upgrade path, so v2 is a second deployment beside
-            it, not a change to it. It has been rehearsed end to end on a fork of Base, and it goes
-            to mainnet only once that rehearsal has been read and approved (DECISIONS.md D-v2-11).
-            Until then <a href="/rooms" className={linkClass}>/rooms</a> says so, and everything
-            below describes what the v2 contracts do, not what is running.
+            Deployed, not yet run. v2 is a new Book and a factory that makes one Book per room; the
+            v1 Book the live board runs on has no upgrade path, so v2 is a second deployment beside
+            it, not a change to it. The factory and the public room went to Base on 10 December
+            2026, after a rehearsal on a fork of Base was read and approved (DECISIONS.md D-v2-11).
+            No round has run on them yet, so everything below describes what the v2 contracts do;
+            what has run is on <a href="/rooms" className={linkClass}>/rooms</a>.
           </P>
         </Q>
 

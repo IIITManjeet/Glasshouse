@@ -15,12 +15,10 @@ export const METHODOLOGY_VERSION = "0.6.0"; // bump when section 6 or 7 of the d
 // earliest block this subgraph indexes, so it stays Protocol.startBlock.
 export const START_BLOCK = BigInt.fromI32(50965408);
 
-// PLACEHOLDER until Phase 2 deploys GlasshouseBookFactory (docs/design/v2.md section 9).
+// GlasshouseBookFactory on Base, deployed 2026-12-10 (config/deployments.json base.v2).
 // Must equal the factory data source's `source.address` in subgraph.yaml: it is the
-// Protocol id, and the v1 handlers have no other way to learn it. The zero address is
-// deliberate, so that a build with the placeholder left in cannot be mistaken for a
-// real deployment.
-export const FACTORY_ADDRESS = Address.fromString("0x0000000000000000000000000000000000000000");
+// Protocol id, and the v1 handlers have no other way to learn it.
+export const FACTORY_ADDRESS = Address.fromString("0x4Dc5824A28958aC7971047bafe1912893AAB1C59");
 
 // The legacy room. It emits no RoomCreated, so its label is ours, not the chain's.
 export const LEGACY_ROOM_NAME = "Glasshouse v1";

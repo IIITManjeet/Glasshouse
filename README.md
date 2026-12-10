@@ -424,7 +424,7 @@ permanent public data, so anyone can recompute it at any time.
 
 ## Future work
 
-### Built in v2, not deployed
+### Built in v2, deployed, not yet run
 
 v2 is a second deployment beside the v1 Book, because the v1 Book has no upgrade path: a factory
 that makes one Book per **room**, a v2 Book with a maker-side bond, rounds that open themselves,
@@ -433,11 +433,14 @@ and a keeper and verifier that run all of it. The build plan and every decision 
 [`docs/design/v2.md`](./docs/design/v2.md); the decisions in the user's words are D-v2-1 to
 D-v2-14 in [`DECISIONS.md`](./DECISIONS.md).
 
-**It is not on Base.** It has been rehearsed end to end on a fork of Base, keeper, site and
-verifier together (12 of 12 checks, both rooms' escrow back to zero:
-[`docs/archive/v2-full-rehearsal.md`](./docs/archive/v2-full-rehearsal.md)), and it goes to
-mainnet only on explicit approval after that log has been read (D-v2-11). Nothing in this
-section is a claim about a live deployment.
+**On Base since 2026-12-10, with no round run yet.** The factory
+[`0x4Dc5…1C59`](https://basescan.org/address/0x4Dc5824A28958aC7971047bafe1912893AAB1C59) and the public room
+[`0xB2C8…020d`](https://basescan.org/address/0xB2C83500cac74855da5bBae2FEe92D69A506020d) went to mainnet on explicit
+instruction (D-v2-11), after a rehearsal on a fork of Base with keeper, site and verifier
+together (12 of 12 checks, both rooms' escrow back to zero:
+[`docs/archive/v2-full-rehearsal.md`](./docs/archive/v2-full-rehearsal.md)). Everything below
+was proven on that fork; on mainnet, `verify-run.mjs` finds the room and nothing else yet, and
+says so rather than passing.
 
 What each piece does, and what it still does not prove:
 

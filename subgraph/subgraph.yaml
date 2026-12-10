@@ -8,17 +8,15 @@ indexerHints:
 dataSources:
   # The v2 factory. Every room is a Book it creates; the template below follows each one.
   #
-  # PLACEHOLDER address and startBlock until Phase 2 deploys the factory (v2.md section 9).
-  # Replace both with the deployed address and its deploy block, and set FACTORY_ADDRESS
-  # in src/constants.ts to the same address: it is the Protocol id. The zero address is a
-  # placeholder that indexes nothing, so a build that still carries it is visibly unfinished.
+  # Deployed 2026-12-10 (config/deployments.json base.v2). FACTORY_ADDRESS in
+  # src/constants.ts is the same address: it is the Protocol id.
   - kind: ethereum
     name: GlasshouseBookFactory
     network: base
     source:
-      address: "0x0000000000000000000000000000000000000000" # PLACEHOLDER, Phase 2
+      address: "0x4Dc5824A28958aC7971047bafe1912893AAB1C59"
       abi: GlasshouseBookFactory
-      startBlock: 50965408 # PLACEHOLDER, Phase 2: the factory's deploy block
+      startBlock: 68425345 # the factory's deploy block
     mapping:
       kind: ethereum/events
       apiVersion: 0.0.9

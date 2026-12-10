@@ -4,7 +4,8 @@ Indexes Glasshouse — sealed-bid, second-price auctions for the right to fill a
 order — on **Base mainnet**: every room `GlasshouseBookFactory` creates, and the v1
 `GlasshouseBook` as the legacy room.
 
-> **This directory is v2 (schema 2.0.0) and is not deployed yet.** The published subgraph,
+> **This directory is v2 (schema 2.0.0) and is not published yet; the factory it indexes is
+> deployed.** The published subgraph,
 > and every "done" in "Deploy and publish" below, is the v1 build (schema 0.5.0, version
 > label `v0.5.1`), which the v0.9 site and tools keep reading until `docs/design/v2.md`
 > Phases 6-7 move them. The v2 build is published only at v2.md §9 step 6.
@@ -12,7 +13,7 @@ order — on **Base mainnet**: every room `GlasshouseBookFactory` creates, and t
 | | |
 |---|---|
 | Chain | Base mainnet, `8453` (manifest network `base`) |
-| `GlasshouseBookFactory` | **placeholder** until Phase 2 deploys it (`subgraph.yaml`, `src/constants.ts` `FACTORY_ADDRESS`) |
+| `GlasshouseBookFactory` | `0x4Dc5824A28958aC7971047bafe1912893AAB1C59`, `startBlock` `68425345` (deploy block; `subgraph.yaml`, `src/constants.ts` `FACTORY_ADDRESS`) |
 | `GlasshouseBook` (legacy room) | `0xc4ea91Fe700918220423ac307C6B1c59650FFbfe`, `startBlock` `50965408` (deploy block) |
 | Spec / API / schema version | `1.3.0` / `0.0.9` / `2.0.0` |
 

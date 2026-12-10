@@ -1,4 +1,6 @@
 {
   "Glasshouse#GlasshouseBook": "0xc4ea91Fe700918220423ac307C6B1c59650FFbfe",
-  "Glasshouse#GlasshouseRouter": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf"
+  "Glasshouse#GlasshouseRouter": "0x5c3baE054e8b4915a13726B397b1AeA864247DBf",
+  "GlasshouseV2#GlasshouseBookFactory": "0x4Dc5824A28958aC7971047bafe1912893AAB1C59",
+  "GlasshouseV2#PublicRoom": "0xB2C83500cac74855da5bBae2FEe92D69A506020d"
 }
