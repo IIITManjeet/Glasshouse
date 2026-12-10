@@ -331,3 +331,22 @@ test("the default pool moves on from a rate limit and remembers the member that 
   assert.equal(await chainHead(DEFAULT_RPC), 42);
   assert.deepEqual(log.map((l) => l.url), [TENDERLY]);
 });
+
+test("Base's own \"request limit reached\" (-32011) is a rate limit, so the pool rotates", async (t) => {
+  mock.timers.enable({ apis: ["setTimeout"] });
+  t.after(() => mock.timers.reset());
+  // Starts at TENDERLY, the member the previous test left preferred, and ends there too.
+  const log = endpoints({
+    [TENDERLY]: () => { throw new Error("request limit reached"); },
+    [DEFAULT_RPC]: () => "0x2a",
+  });
+  assert.equal(await drive(chainHead(DEFAULT_RPC)), 42);
+  assert.deepEqual(log.map((l) => l.url), [TENDERLY, DEFAULT_RPC]);
+
+  log.length = 0;
+  endpoints({
+    [DEFAULT_RPC]: () => { throw new Error("request limit reached"); },
+    [TENDERLY]: () => "0x2b",
+  });
+  assert.equal(await drive(chainHead(DEFAULT_RPC)), 43);
+});

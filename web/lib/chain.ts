@@ -114,7 +114,10 @@ const POOL: readonly string[] = [DEFAULT_RPC, "https://base.gateway.tenderly.co"
 
 let preferred = 0;
 
-const isLimit = (msg: string): boolean => /rate limit|-32016|429|too many|capacity|limit exceeded/i.test(msg);
+// "request limit reached" is mainnet.base.org's -32011, measured 2026-12-10: without it the
+// pool never rotated when Base's own endpoint ran out, and every read failed outright.
+const isLimit = (msg: string): boolean =>
+  /rate limit|-32016|429|too many|capacity|limit exceeded|request limit/i.test(msg);
 
 /** The message of whatever a failed request threw. Everything `once` throws is an Error. */
 const messageOf = (e: unknown): string => String((e as { message?: unknown }).message ?? e);
